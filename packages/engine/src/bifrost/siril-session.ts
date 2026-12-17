@@ -154,6 +154,7 @@ export class SirilSessionManager implements BifrostPort {
     while (busySlots.has(slot)) slot += 1;
 
     const endpoint = instanceEndpoint(this.cfg.homeDir, slot);
+    const descriptorPath = instanceDescriptorPath(this.cfg.homeDir, slot);
     this.cliStderrTail = "";
 
     const child = spawn(this.cfg.sirilCliPath, ["-s", "-"], {
@@ -205,7 +206,7 @@ export class SirilSessionManager implements BifrostPort {
           `Headless siril-cli exited early (code=${String(exitCode)}). Output:\n${this.cliStderrTail.trim()}`,
         );
       }
-      if (readySeen || existsSync(endpoint)) {
+      if (readySeen || existsSync(descriptorPath) || (process.platform !== "win32" && existsSync(endpoint))) {
         const probed = await probeBifrostEndpoint(endpoint, 500);
         if (probed.live) {
           return slot;

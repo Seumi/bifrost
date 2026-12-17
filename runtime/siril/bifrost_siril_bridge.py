@@ -121,7 +121,9 @@ def instance_endpoint(home_dir: str, instance_id: int) -> str:
 
 
 def _is_socket_live(sock_path: str) -> bool:
-    if os.name == "nt" or not os.path.exists(sock_path):
+    if os.name == "nt":
+        return _win_pipe_exists(sock_path)
+    if not os.path.exists(sock_path):
         return False
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -135,6 +137,216 @@ def _is_socket_live(sock_path: str) -> bool:
             s.close()
         except OSError:
             pass
+
+
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    _PIPE_ACCESS_DUPLEX = 0x00000003
+    _FILE_FLAG_OVERLAPPED = 0x40000000
+    _PIPE_TYPE_BYTE = 0x00000000
+    _PIPE_READMODE_BYTE = 0x00000000
+    _PIPE_WAIT = 0x00000000
+    _PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+    _PIPE_UNLIMITED_INSTANCES = 255
+    _ERROR_IO_PENDING = 997
+    _ERROR_PIPE_CONNECTED = 535
+    _ERROR_BROKEN_PIPE = 109
+    _ERROR_PIPE_NOT_CONNECTED = 233
+    _ERROR_OPERATION_ABORTED = 995
+    _ERROR_MORE_DATA = 234
+    _WAIT_OBJECT_0 = 0x00000000
+    _WAIT_TIMEOUT = 0x00000102
+    _INFINITE = 0xFFFFFFFF
+
+    class _OVERLAPPED(ctypes.Structure):
+        _fields_ = [
+            ("Internal", ctypes.c_size_t),
+            ("InternalHigh", ctypes.c_size_t),
+            ("Offset", wintypes.DWORD),
+            ("OffsetHigh", wintypes.DWORD),
+            ("hEvent", wintypes.HANDLE),
+        ]
+
+    _kernel32.CreateNamedPipeW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+        wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+    ]
+    _kernel32.CreateNamedPipeW.restype = wintypes.HANDLE
+    _kernel32.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.POINTER(_OVERLAPPED)]
+    _kernel32.ConnectNamedPipe.restype = wintypes.BOOL
+    _kernel32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+    _kernel32.DisconnectNamedPipe.restype = wintypes.BOOL
+    _kernel32.ReadFile.argtypes = [
+        wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_OVERLAPPED),
+    ]
+    _kernel32.ReadFile.restype = wintypes.BOOL
+    _kernel32.WriteFile.argtypes = [
+        wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(_OVERLAPPED),
+    ]
+    _kernel32.WriteFile.restype = wintypes.BOOL
+    _kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    _kernel32.FlushFileBuffers.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CreateEventW.restype = wintypes.HANDLE
+    _kernel32.ResetEvent.argtypes = [wintypes.HANDLE]
+    _kernel32.ResetEvent.restype = wintypes.BOOL
+    _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    _kernel32.GetOverlappedResult.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(_OVERLAPPED),
+        ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+    ]
+    _kernel32.GetOverlappedResult.restype = wintypes.BOOL
+    _kernel32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(_OVERLAPPED)]
+    _kernel32.CancelIoEx.restype = wintypes.BOOL
+    _kernel32.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
+    _kernel32.WaitNamedPipeW.restype = wintypes.BOOL
+
+    def _win_pipe_exists(pipe_name: str) -> bool:
+        try:
+            if _kernel32.WaitNamedPipeW(pipe_name, 50):
+                return True
+            err = ctypes.get_last_error()
+            # ERROR_SEM_TIMEOUT (121) means the pipe exists but all instances are busy.
+            return err == 121
+        except Exception:
+            return False
+
+    def _win_create_pipe_instance(pipe_name: str) -> int:
+        handle = _kernel32.CreateNamedPipeW(
+            pipe_name,
+            _PIPE_ACCESS_DUPLEX | _FILE_FLAG_OVERLAPPED,
+            _PIPE_TYPE_BYTE | _PIPE_READMODE_BYTE | _PIPE_WAIT | _PIPE_REJECT_REMOTE_CLIENTS,
+            _PIPE_UNLIMITED_INSTANCES,
+            65536,
+            65536,
+            0,
+            None,
+        )
+        if handle in (None, 0, _INVALID_HANDLE_VALUE, -1):
+            err = ctypes.get_last_error()
+            raise OSError(err, f"CreateNamedPipeW failed for {pipe_name} (winerr={err})")
+        return handle
+
+    class _WinNamedPipeConn:
+        """Socket-compatible overlapped Windows Named Pipe connection."""
+
+        def __init__(self, handle: int) -> None:
+            self._handle: Optional[int] = handle
+            self._timeout: Optional[float] = None
+            self._read_event = _kernel32.CreateEventW(None, True, False, None)
+            self._write_event = _kernel32.CreateEventW(None, True, False, None)
+            self._close_lock = threading.Lock()
+
+        def settimeout(self, timeout: Optional[float]) -> None:
+            self._timeout = timeout
+
+        def recv(self, bufsize: int) -> bytes:
+            h = self._handle
+            if h is None:
+                return b""
+            buf = ctypes.create_string_buffer(bufsize)
+            nread = wintypes.DWORD(0)
+            _kernel32.ResetEvent(self._read_event)
+            ov = _OVERLAPPED()
+            ov.hEvent = self._read_event
+            ok = _kernel32.ReadFile(h, buf, bufsize, ctypes.byref(nread), ctypes.byref(ov))
+            if ok:
+                return buf.raw[: nread.value]
+            err = ctypes.get_last_error()
+            if err in (_ERROR_BROKEN_PIPE, _ERROR_PIPE_NOT_CONNECTED):
+                return b""
+            if err == _ERROR_MORE_DATA:
+                return buf.raw[: nread.value]
+            if err != _ERROR_IO_PENDING:
+                raise OSError(err, f"ReadFile failed (winerr={err})")
+
+            wait_ms = _INFINITE if self._timeout is None else max(1, int(self._timeout * 1000))
+            wait_res = _kernel32.WaitForSingleObject(self._read_event, wait_ms)
+            if wait_res == _WAIT_TIMEOUT:
+                _kernel32.CancelIoEx(h, ctypes.byref(ov))
+                # Wait briefly so the kernel releases the OVERLAPPED structure before stack unwind.
+                _kernel32.GetOverlappedResult(h, ctypes.byref(ov), ctypes.byref(nread), True)
+                if nread.value > 0:
+                    return buf.raw[: nread.value]
+                raise socket.timeout("timed out")
+            if wait_res != _WAIT_OBJECT_0:
+                raise OSError(f"WaitForSingleObject failed: {wait_res}")
+            if not _kernel32.GetOverlappedResult(h, ctypes.byref(ov), ctypes.byref(nread), False):
+                err2 = ctypes.get_last_error()
+                if err2 in (_ERROR_BROKEN_PIPE, _ERROR_PIPE_NOT_CONNECTED, _ERROR_OPERATION_ABORTED):
+                    return b""
+                if err2 != _ERROR_MORE_DATA:
+                    raise OSError(err2, f"GetOverlappedResult(read) failed (winerr={err2})")
+            return buf.raw[: nread.value]
+
+        def sendall(self, data: bytes) -> None:
+            h = self._handle
+            if h is None:
+                raise OSError("Pipe closed")
+            view = memoryview(data)
+            offset = 0
+            total = len(data)
+            while offset < total:
+                chunk = bytes(view[offset : offset + 65536])
+                nwritten = wintypes.DWORD(0)
+                _kernel32.ResetEvent(self._write_event)
+                ov = _OVERLAPPED()
+                ov.hEvent = self._write_event
+                ok = _kernel32.WriteFile(h, chunk, len(chunk), ctypes.byref(nwritten), ctypes.byref(ov))
+                if not ok:
+                    err = ctypes.get_last_error()
+                    if err != _ERROR_IO_PENDING:
+                        raise OSError(err, f"WriteFile failed (winerr={err})")
+                    wait_res = _kernel32.WaitForSingleObject(self._write_event, 30_000)
+                    if wait_res != _WAIT_OBJECT_0:
+                        _kernel32.CancelIoEx(h, ctypes.byref(ov))
+                        _kernel32.GetOverlappedResult(h, ctypes.byref(ov), ctypes.byref(nwritten), True)
+                        raise OSError(f"Pipe write timed out (wait={wait_res})")
+                    if not _kernel32.GetOverlappedResult(h, ctypes.byref(ov), ctypes.byref(nwritten), False):
+                        err2 = ctypes.get_last_error()
+                        raise OSError(err2, f"GetOverlappedResult(write) failed (winerr={err2})")
+                if nwritten.value == 0:
+                    raise OSError("Pipe write transferred 0 bytes")
+                offset += nwritten.value
+
+        def close(self) -> None:
+            with self._close_lock:
+                h = self._handle
+                self._handle = None
+                if h is not None:
+                    try:
+                        _kernel32.CancelIoEx(h, None)
+                    except Exception:
+                        pass
+                    try:
+                        _kernel32.DisconnectNamedPipe(h)
+                    except Exception:
+                        pass
+                    try:
+                        _kernel32.CloseHandle(h)
+                    except Exception:
+                        pass
+                for ev_attr in ("_read_event", "_write_event"):
+                    ev = getattr(self, ev_attr, None)
+                    setattr(self, ev_attr, None)
+                    if ev:
+                        try:
+                            _kernel32.CloseHandle(ev)
+                        except Exception:
+                            pass
+else:
+    def _win_pipe_exists(_pipe_name: str) -> bool:
+        return False
 
 
 def choose_slot(home_dir: str, preferred_slot: Optional[int], is_cli: bool) -> int:
@@ -1433,16 +1645,102 @@ class BifrostSirilServer:
             except OSError:
                 pass
             self._sock = None
-        for p in (self.core.endpoint, self.core.descriptor_path):
+        if os.name != "nt":
             try:
-                if os.name != "nt" and os.path.exists(p):
-                    os.unlink(p)
+                if os.path.exists(self.core.endpoint):
+                    os.unlink(self.core.endpoint)
             except OSError:
                 pass
+        try:
+            if os.path.exists(self.core.descriptor_path):
+                os.unlink(self.core.descriptor_path)
+        except OSError:
+            pass
+
+    def _serve_windows_pipe(self) -> None:
+        os.makedirs(os.path.dirname(self.core.descriptor_path), exist_ok=True)
+        # Create the first pipe instance BEFORE publishing readiness so immediate connects never race.
+        pending_handle = _win_create_pipe_instance(self.core.endpoint)
+        connect_event = _kernel32.CreateEventW(None, True, False, None)
+        self._write_descriptor()
+        self._worker_thread.start()
+
+        self.core._log(
+            f"BIFROST_SIRIL_READY mode={self.core.mode} instance={self.core.instance_id} endpoint={self.core.endpoint}",
+            ok=True,
+        )
+        print(f"BIFROST_SIRIL_READY {json.dumps(self.core.runtime_info())}", flush=True)
+
+        last_health_check = time.monotonic()
+        try:
+            while not self.core.shutdown_event.is_set():
+                if pending_handle is None:
+                    pending_handle = _win_create_pipe_instance(self.core.endpoint)
+                _kernel32.ResetEvent(connect_event)
+                ov = _OVERLAPPED()
+                ov.hEvent = connect_event
+                connected = False
+                ok = _kernel32.ConnectNamedPipe(pending_handle, ctypes.byref(ov))
+                if ok:
+                    connected = True
+                else:
+                    err = ctypes.get_last_error()
+                    if err == _ERROR_PIPE_CONNECTED:
+                        connected = True
+                    elif err == _ERROR_IO_PENDING:
+                        while not self.core.shutdown_event.is_set():
+                            wait_res = _kernel32.WaitForSingleObject(connect_event, 500)
+                            if wait_res == _WAIT_OBJECT_0:
+                                dummy = wintypes.DWORD(0)
+                                if _kernel32.GetOverlappedResult(pending_handle, ctypes.byref(ov), ctypes.byref(dummy), False):
+                                    connected = True
+                                break
+                            if wait_res == _WAIT_TIMEOUT:
+                                now = time.monotonic()
+                                if now - last_health_check >= 5.0:
+                                    last_health_check = now
+                                    if self.core.state == "idle":
+                                        try:
+                                            self.core.siril.get_siril_wd()
+                                        except Exception:
+                                            self.core.shutdown_event.set()
+                                            break
+                                continue
+                            break
+                        if not connected:
+                            _kernel32.CancelIoEx(pending_handle, ctypes.byref(ov))
+                            dummy = wintypes.DWORD(0)
+                            _kernel32.GetOverlappedResult(pending_handle, ctypes.byref(ov), ctypes.byref(dummy), True)
+                    else:
+                        _kernel32.CloseHandle(pending_handle)
+                        pending_handle = None
+                        time.sleep(0.1)
+                        continue
+
+                if connected and not self.core.shutdown_event.is_set():
+                    client_handle = pending_handle
+                    pending_handle = None
+                    conn = _WinNamedPipeConn(client_handle)
+                    t = threading.Thread(target=self._handle_client, args=(conn,), daemon=True)
+                    t.start()
+        finally:
+            if pending_handle is not None:
+                try:
+                    _kernel32.CancelIoEx(pending_handle, None)
+                    _kernel32.CloseHandle(pending_handle)
+                except Exception:
+                    pass
+            if connect_event:
+                try:
+                    _kernel32.CloseHandle(connect_event)
+                except Exception:
+                    pass
+            self.cleanup()
 
     def serve_forever(self) -> None:
         if os.name == "nt":
-            raise RuntimeError("Windows Named Pipe server is not yet enabled; POSIX UDS is active.")
+            self._serve_windows_pipe()
+            return
         os.makedirs(os.path.dirname(self.core.endpoint), exist_ok=True)
         if os.path.exists(self.core.endpoint):
             try:
@@ -1459,7 +1757,7 @@ class BifrostSirilServer:
         self._worker_thread.start()
 
         self.core._log(
-            f"Bifrost Siril Bridge ready (mode={self.core.mode}, instance={self.core.instance_id}, endpoint={self.core.endpoint})",
+            f"BIFROST_SIRIL_READY mode={self.core.mode} instance={self.core.instance_id} endpoint={self.core.endpoint}",
             ok=True,
         )
         print(f"BIFROST_SIRIL_READY {json.dumps(self.core.runtime_info())}", flush=True)
