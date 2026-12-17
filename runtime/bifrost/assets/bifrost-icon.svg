@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Incoming white starlight beam (dark outer halo keeps it crisp on light menus too) -->
+  <line x1="6" y1="74" x2="46" y2="62" stroke="#334155" stroke-width="8" stroke-linecap="round"/>
+  <line x1="6" y1="74" x2="46" y2="62" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round"/>
+
+  <!-- Refracted flat astronomical spectrum rays -->
+  <polygon points="73,53 122,40 122,50 76,58" fill="#E05D5D"/>
+  <polygon points="76,58 122,52 122,62 79,63" fill="#EAB34B"/>
+  <polygon points="79,63 122,64 122,74 82,68" fill="#46B89A"/>
+  <polygon points="82,68 122,76 122,86 85,73" fill="#469CE0"/>
+
+  <!-- Optical glass prism triangle (dual rim for dark + light contrast) -->
+  <polygon points="62,20 26,100 98,100" fill="#182234" stroke="#334155" stroke-width="7.5" stroke-linejoin="round"/>
+  <polygon points="62,20 26,100 98,100" fill="#182234" fill-opacity="0.92" stroke="#E2E8F0" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Subtle internal dispersion wedge -->
+  <polygon points="45,62 74,55 84,71 44,66" fill="#F8FAFC" fill-opacity="0.28"/>
+</svg>

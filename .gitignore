@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+runtime/bifrost/build/
+*.js.map
+.env
+.DS_Store
+__pycache__/
+*.pyc
+
+# Signing keys must never be committed; .xsgn signatures belong only to release artifacts.
+*.xssk
+signing-key.json
+*.xsgn

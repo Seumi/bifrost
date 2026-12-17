@@ -1,0 +1,78 @@
+{
+  "name": "bifrost-pixinsight",
+  "version": "0.2.0",
+  "description": "Bifrost PixInsight — Native PixInsight runtime, bifrost/2 UDS/Named Pipe IPC client, and AI-native MCP server",
+  "type": "module",
+  "workspaces": [
+    "packages/contracts",
+    "packages/engine",
+    "apps/mcp-server"
+  ],
+  "main": "build/index.js",
+  "bin": {
+    "bifrost": "build/unified-index.js",
+    "bifrost-pixinsight": "build/index.js",
+    "bifrost-siril": "build/siril-index.js",
+    "bifrost-mcp": "build/index.js"
+  },
+  "files": [
+    "build",
+    "integrations/skills",
+    "runtime/siril",
+    "runtime/bifrost/assets/bifrost-icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "author": "Seumi",
+  "contributors": [
+    "Alain Escaffre (originator of pixinsight-mcp)",
+    "pardovot (upstream architecture & runtime evolution)",
+    "Andre Couto (V8 runtime contributor)"
+  ],
+  "homepage": "https://github.com/Seumi/bifrost",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Seumi/bifrost.git"
+  },
+  "scripts": {
+    "build": "node tooling/build/build-server.mjs",
+    "dev": "node tooling/build/build-server.mjs --watch",
+    "start": "node build/index.js",
+    "test": "node tooling/build/build-server.mjs && node tooling/checks/check-doc-links.mjs && node tooling/tests/run-tests.mjs",
+    "test:package": "npm run build && node tooling/tests/check-package-install.mjs",
+    "check:boundaries": "node tooling/checks/check-boundaries.mjs",
+    "docs:check": "node tooling/checks/check-doc-links.mjs",
+    "bifrost:version": "node tooling/bifrost/version.mjs --update",
+    "bifrost:check": "node tooling/bifrost/check.mjs",
+    "bifrost:bundle": "node tooling/bifrost/bundle.mjs",
+    "bifrost:test": "node tooling/bifrost/test.mjs",
+    "bifrost:build": "node tooling/bifrost/build.mjs",
+    "bifrost:sign": "node tooling/bifrost/sign.mjs",
+    "bifrost:verify": "node tooling/bifrost/sign.mjs --verify",
+    "bifrost:install": "node tooling/bifrost/install.mjs",
+    "bifrost:probe": "node tooling/bifrost/probe.mjs",
+    "bifrost:smoke": "node tooling/bifrost/probe.mjs --smoke",
+    "siril:install": "node tooling/siril/install.mjs",
+    "skill:install": "node integrations/skills/install.mjs",
+    "skill:verify": "node integrations/skills/install.mjs --check",
+    "skill:sync": "node tooling/knowledge/sync-skill-facts.mjs --write"
+  },
+  "keywords": [
+    "pixinsight",
+    "bifrost",
+    "mcp",
+    "astrophotography",
+    "model-context-protocol"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@bifrost/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./bifrost": { "types": "./dist/bifrost.d.ts", "default": "./dist/bifrost.js" }
+  },
+  "dependencies": {
+    "zod": "^3.25.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

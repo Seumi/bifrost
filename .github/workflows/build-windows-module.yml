@@ -1,0 +1,128 @@
+name: Build Windows PixInsight Module
+
+on:
+  workflow_dispatch:
+    inputs:
+      pcl_ref:
+        description: "GitLab pixinsight/PCL branch, tag, or commit (default: master / PI 1.9.6 API 0x0188)"
+        required: false
+        default: "master"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-module:
+    name: Build Bifrost-pxm.dll (Windows x64 / MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Configure LF checkouts for deterministic source digest
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Checkout Bifrost
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Setup MSVC x64 Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Clone official open-source PixInsight PCL SDK
+        shell: pwsh
+        env:
+          PCL_REF: ${{ inputs.pcl_ref || 'master' }}
+        run: |
+          $pclDir = Join-Path $env:RUNNER_TEMP "pcl-src"
+          $pclOut = Join-Path $env:RUNNER_TEMP "pcl-out"
+          if (Test-Path $pclDir) { Remove-Item -Recurse -Force $pclDir }
+          git init $pclDir
+          git -C $pclDir remote add origin https://gitlab.com/pixinsight/PCL.git
+          git -C $pclDir fetch --depth 1 origin $env:PCL_REF
+          git -C $pclDir checkout --detach FETCH_HEAD
+          $pclSha = (git -C $pclDir rev-parse HEAD).Trim()
+          $apiLine = (Select-String -Path (Join-Path $pclDir "include\pcl\api\APIInterface.h") -Pattern "PCL_API_Version").Line.Trim()
+          Write-Host "Checked out PCL commit: $pclSha"
+          Write-Host "PCL API header: $apiLine"
+          "PCL_DIR=$pclDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PCL_SHA=$pclSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PCL_OUT=$pclOut" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Restore cached PCL-pxi.lib
+        id: cache-pcl
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-win64-v143-${{ env.PCL_SHA }}
+
+      - name: Build PCL-pxi.lib (Release | x64)
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $env:PCLDIR = $env:PCL_DIR
+          $env:PCLINCDIR = Join-Path $env:PCL_DIR "include"
+          $env:PCLSRCDIR = Join-Path $env:PCL_DIR "src"
+          $env:PCLLIBDIR64 = Join-Path $env:PCL_OUT "lib"
+          New-Item -ItemType Directory -Force -Path $env:PCLLIBDIR64 | Out-Null
+          Push-Location (Join-Path $env:PCLSRCDIR "pcl\windows\vc17")
+          try {
+            msbuild PCL.vcxproj /t:Build /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+            if ($LASTEXITCODE -ne 0) {
+              throw "MSBuild failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Pop-Location
+          }
+          $libPath = Join-Path $env:PCLLIBDIR64 "PCL-pxi.lib"
+          if (-not (Test-Path $libPath)) {
+            throw "Expected PCL library missing: $libPath"
+          }
+          Get-Item $libPath | Format-List FullName, Length
+
+      - name: Verify protocol, run native CoreTests, and build Bifrost-pxm.dll
+        shell: pwsh
+        run: |
+          $env:PCLINCDIR = Join-Path $env:PCL_DIR "include"
+          $env:PCLLIBDIR = Join-Path $env:PCL_OUT "lib"
+          npm run bifrost:check
+          npm run bifrost:test
+          npm run bifrost:build
+
+      - name: Inspect built module and exports
+        shell: pwsh
+        run: |
+          $dll = "runtime/bifrost/build/Bifrost-pxm.dll"
+          $info = "runtime/bifrost/build/build-info.json"
+          if (-not (Test-Path $dll)) { throw "Missing $dll" }
+          if (-not (Test-Path $info)) { throw "Missing $info" }
+          Get-Item $dll | Format-List FullName, Length
+          Get-FileHash $dll -Algorithm SHA256 | Format-List
+          Get-Content $info
+          dumpbin /exports $dll | Select-String -Pattern "InstallPixInsightModule|ordinal|summary"
+
+      - name: Upload Bifrost-pxm.dll artifact (unsigned; sign locally before installing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bifrost-windows-x64
+          path: |
+            runtime/bifrost/build/Bifrost-pxm.dll
+            runtime/bifrost/build/build-info.json
+          if-no-files-found: error
+          retention-days: 30

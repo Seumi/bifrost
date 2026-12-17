@@ -1,0 +1,105 @@
+// Exercise the published tarball without the source checkout or PixInsight.
+// Usage: npm run test:package [-- --offline]
+// Runs in a disposable directory; dependency installation may use npm registry
+// unless --offline is requested. Never points the server at a user runtime.
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const npmCli = process.env.npm_execpath;
+const npmCommand = npmCli ? process.execPath : process.platform === "win32" ? "npm.cmd" : "npm";
+const offline = process.argv.includes("--offline");
+
+function runNpm(args, cwd) {
+  const commandArgs = npmCli ? [npmCli, ...args] : args;
+  const result = spawnSync(npmCommand, commandArgs, {
+    cwd,
+    encoding: "utf8",
+    timeout: 120_000,
+    maxBuffer: 4 * 1024 * 1024,
+    shell: !npmCli && process.platform === "win32",
+  });
+  if (result.error || result.status !== 0) {
+    const output = (result.stderr || result.stdout || result.error?.message || "").trim();
+    throw new Error(`npm ${args[0]} failed: ${output.split("\n").slice(-12).join("\n")}`);
+  }
+  return result.stdout;
+}
+
+const temp = await fs.mkdtemp(path.join(os.tmpdir(), "sothis-install-check-"));
+try {
+  const [artifact] = JSON.parse(runNpm(["pack", "--json", "--pack-destination", temp], repo));
+  const tgz = path.join(temp, artifact.filename);
+  const installDir = path.join(temp, "isolated");
+  runNpm(["install", ...(offline ? ["--offline"] : []), "--ignore-scripts", "--no-audit", "--no-fund",
+    "--prefix", installDir, tgz], repo);
+
+  const installedPackage = path.join(installDir, "node_modules", artifact.name);
+  const entry = path.join(installedPackage, "build", "index.js");
+  const defaults = [
+    "bifrost_app_render", "clone_image", "get_history", "get_process_parameters", "get_request_status",
+    "inspect_image", "list_open_images", "manage_metadata", "manage_plan", "manage_previews",
+    "manage_windows", "measure_image", "open_image", "open_studio", "render_view", "run_pipeline",
+    "run_process", "run_script", "save_image", "seek_history", "set_mask",
+    "workspace_checkpoint",
+  ];
+  const extensions = ["render_critic_pack", "export_container", "list_instances", "discover_assets"];
+  for (const optional of ["", "render_critic_pack", "all"]) {
+    const client = new Client({ name: "bifrost-package-check", version: "1.0.0" });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: [entry],
+      env: { ...process.env, BIFROST_HOME: path.join(temp, "bifrost"), BIFROST_MCP_OPTIONAL_TOOLS: optional },
+    });
+    try {
+      await client.connect(transport);
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name).sort();
+      const expected = [...defaults, ...(optional === "all" ? extensions : optional ? [optional] : [])].sort();
+      if (JSON.stringify(names) !== JSON.stringify(expected))
+        throw new Error(`Installed package has the wrong ${optional || "default"} tool surface: ${names.join(", ")}`);
+      for (const tool of tools) {
+        if (tool.name !== "list_instances" && tool.name !== "manage_plan" && !tool.inputSchema.properties?.instanceId)
+          throw new Error(`Installed ${tool.name} lacks per-call instance routing`);
+      }
+      if (optional === "") {
+        const { resources } = await client.listResources();
+        const studioRes = resources.find((r) => r.uri === "ui://bifrost/studio.html");
+        if (!studioRes || studioRes.mimeType !== "text/html;profile=mcp-app") {
+          throw new Error("Installed package missing MCP App resource ui://bifrost/studio.html");
+        }
+        const readRes = await client.readResource({ uri: "ui://bifrost/studio.html" });
+        const html = readRes.contents?.[0]?.text ?? "";
+        if (!html.includes("Bifrost Studio") || html.length < 1000) {
+          throw new Error("Installed package returned invalid MCP App HTML bundle");
+        }
+      }
+      console.log(`Clean package install OK: ${artifact.name}@${artifact.version}, ${names.length} MCP tools (${optional || "default"})`);
+    } finally {
+      await client.close();
+    }
+  }
+
+  // Run the shipped npm script, not the checkout's installer. It must carry
+  // both the skill and its facts into a client root without an MCP config file.
+  const skillsRoot = path.join(temp, "skills");
+  runNpm(["run", "skill:install", "--", "--dir", skillsRoot], installedPackage);
+  runNpm(["run", "skill:verify", "--", "--dir", skillsRoot], installedPackage);
+  const installedFacts = path.join(skillsRoot, "bifrost", "references", "facts.md");
+  const bundledFacts = path.join(installedPackage, "integrations", "skills", "bifrost", "references", "facts.md");
+  const [copied, bundled] = await Promise.all([fs.readFile(installedFacts), fs.readFile(bundledFacts)]);
+  if (!copied.equals(bundled)) throw new Error("Installed skill facts do not match the package");
+  const reference = path.join("references", "process-v2.md");
+  const [installedWorkflow, bundledWorkflow] = await Promise.all([
+    fs.readFile(path.join(skillsRoot, "bifrost", reference)),
+    fs.readFile(path.join(installedPackage, "integrations", "skills", "bifrost", reference)),
+  ]);
+  if (!installedWorkflow.equals(bundledWorkflow)) throw new Error("Installed workflow reference does not match the package");
+  console.log("Installed skill, bundled facts and process-v2 reference OK");
+} finally {
+  await fs.rm(temp, { recursive: true, force: true });
+}
