@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   build-windows-module:
-    name: Build Bifrost-pxm.dll (Windows x64 / MSVC)
-    runs-on: windows-latest
+    name: Build Bifrost-pxm.dll (Windows x64 / VS2022 v143)
+    runs-on: windows-2025
     timeout-minutes: 45
 
     steps:
@@ -40,10 +40,17 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Setup MSVC x64 Developer Command Prompt
+      - name: Setup MSVC x64 Developer Environment (VS 2022 v143)
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      - name: Verify MSVC compiler & Ninja versions
+        shell: pwsh
+        run: |
+          cl 2>&1 | Select-Object -First 2
+          cmake --version | Select-Object -First 1
+          ninja --version
 
       - name: Clone official open-source PixInsight PCL SDK
         shell: pwsh
@@ -59,8 +66,10 @@ jobs:
           git -C $pclDir checkout --detach FETCH_HEAD
           $pclSha = (git -C $pclDir rev-parse HEAD).Trim()
           $apiLine = (Select-String -Path (Join-Path $pclDir "include\pcl\api\APIInterface.h") -Pattern "PCL_API_Version").Line.Trim()
+          $cppCount = (Get-ChildItem (Join-Path $pclDir "src\pcl\*.cpp")).Count
           Write-Host "Checked out PCL commit: $pclSha"
           Write-Host "PCL API header: $apiLine"
+          Write-Host "PCL C++ sources: $cppCount"
           "PCL_DIR=$pclDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "PCL_SHA=$pclSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "PCL_OUT=$pclOut" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -70,27 +79,50 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.PCL_OUT }}
-          key: pcl-win64-v143-${{ env.PCL_SHA }}
+          key: pcl-win64-vs2022-v143-cmake-${{ env.PCL_SHA }}
 
-      - name: Build PCL-pxi.lib (Release | x64)
+      - name: Build PCL-pxi.lib (Release | x64 via CMake + Ninja)
         if: steps.cache-pcl.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          $env:PCLDIR = $env:PCL_DIR
-          $env:PCLINCDIR = Join-Path $env:PCL_DIR "include"
-          $env:PCLSRCDIR = Join-Path $env:PCL_DIR "src"
-          $env:PCLLIBDIR64 = Join-Path $env:PCL_OUT "lib"
-          New-Item -ItemType Directory -Force -Path $env:PCLLIBDIR64 | Out-Null
-          Push-Location (Join-Path $env:PCLSRCDIR "pcl\windows\vc17")
-          try {
-            msbuild PCL.vcxproj /t:Build /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
-            if ($LASTEXITCODE -ne 0) {
-              throw "MSBuild failed with exit code $LASTEXITCODE"
-            }
-          } finally {
-            Pop-Location
-          }
-          $libPath = Join-Path $env:PCLLIBDIR64 "PCL-pxi.lib"
+          $cmakeDir = Join-Path $env:RUNNER_TEMP "pcl-cmake-src"
+          $buildDir = Join-Path $env:RUNNER_TEMP "pcl-cmake-build"
+          $libDir = Join-Path $env:PCL_OUT "lib"
+          New-Item -ItemType Directory -Force -Path $cmakeDir, $libDir | Out-Null
+
+          $pclSrcUnix = (Join-Path $env:PCL_DIR "src\pcl") -replace '\\', '/'
+          $pclIncUnix = (Join-Path $env:PCL_DIR "include") -replace '\\', '/'
+          $pcl3rdUnix = (Join-Path $env:PCL_DIR "src\3rdparty") -replace '\\', '/'
+          $libDirUnix = $libDir -replace '\\', '/'
+
+          @"
+          cmake_minimum_required(VERSION 3.20)
+          project(PCL LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          file(GLOB PCL_SOURCES CONFIGURE_DEPENDS "$pclSrcUnix/*.cpp")
+          add_library(PCL-pxi STATIC `${PCL_SOURCES})
+          set_property(TARGET PCL-pxi PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+          set_target_properties(PCL-pxi PROPERTIES
+            OUTPUT_NAME "PCL-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "$libDirUnix")
+          target_include_directories(PCL-pxi PRIVATE "$pclIncUnix" "$pcl3rdUnix")
+          target_compile_definitions(PCL-pxi PRIVATE
+            WIN32 WIN64 _WINDOWS UNICODE
+            __PCL_WINDOWS __PCL_NO_WIN32_MINIMUM_VERSIONS
+            __PCL_AVX2 __PCL_FMA _NDEBUG)
+          target_compile_options(PCL-pxi PRIVATE
+            /O2 /Ob2 /Oi /Ot /Oy /GF /EHa /GS- /fp:fast
+            /arch:AVX2 /Zc:__cplusplus /permissive- /W3)
+          "@ | Set-Content -Encoding utf8 (Join-Path $cmakeDir "CMakeLists.txt")
+
+          cmake -S $cmakeDir -B $buildDir -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure for PCL failed" }
+          cmake --build $buildDir --config Release
+          if ($LASTEXITCODE -ne 0) { throw "Ninja build for PCL-pxi.lib failed" }
+
+          $libPath = Join-Path $libDir "PCL-pxi.lib"
           if (-not (Test-Path $libPath)) {
             throw "Expected PCL library missing: $libPath"
           }
