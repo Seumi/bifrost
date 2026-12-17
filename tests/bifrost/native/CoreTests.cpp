@@ -140,7 +140,15 @@ public:
       char chunk[4096];
 #ifdef _WIN32
       DWORD avail = 0;
-      if (!::PeekNamedPipe(pipe_, nullptr, 0, nullptr, &avail, nullptr) || avail == 0) {
+      if (!::PeekNamedPipe(pipe_, nullptr, 0, nullptr, &avail, nullptr)) {
+        const DWORD err = ::GetLastError();
+        if (err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED) {
+          throw std::runtime_error("Pipe closed");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        continue;
+      }
+      if (avail == 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         continue;
       }
@@ -471,12 +479,17 @@ void TestStarPostProcessingAuditDetectors() {
 } // namespace
 
 int main() {
-  TestSafeIdsAndSessionEncoding();
-  TestExclusiveSlotLockAndDescriptorLifecycle();
-  TestHelloRoundTripFifoAndIdempotency();
-  TestOutOfBandCancelAndStatusWhileRunning();
-  TestNestedDrainExceptionAndStopWhileExecuting();
-  TestStarPostProcessingAuditDetectors();
-  std::cout << "CoreTests passed\n";
-  return 0;
+  try {
+    TestSafeIdsAndSessionEncoding();
+    TestExclusiveSlotLockAndDescriptorLifecycle();
+    TestHelloRoundTripFifoAndIdempotency();
+    TestOutOfBandCancelAndStatusWhileRunning();
+    TestNestedDrainExceptionAndStopWhileExecuting();
+    TestStarPostProcessingAuditDetectors();
+    std::cout << "CoreTests passed\n";
+    return 0;
+  } catch (const std::exception& ex) {
+    std::cerr << "CoreTests failed with exception: " << ex.what() << "\n";
+    return 1;
+  }
 }

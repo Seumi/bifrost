@@ -494,6 +494,7 @@ void IpcServer::Start() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::Stopped) return;
   }
+  bool descriptorWritten = false;
   try {
     PrepareEndpoints();
     {
@@ -508,9 +509,10 @@ void IpcServer::Start() {
       ioStop_.store(false, std::memory_order_release);
     }
     WriteDescriptorFile();
+    descriptorWritten = true;
     ioThread_ = std::thread([this] { IoLoop(); });
   } catch (...) {
-    RemoveDescriptorFile();
+    if (descriptorWritten) RemoveDescriptorFile();
     CleanupPlatformEndpoints();
     std::lock_guard<std::mutex> lock(mutex_);
     state_ = State::Stopped;
@@ -1055,6 +1057,7 @@ void IpcServer::IoLoop() {
   OVERLAPPED acceptOv{};
   acceptOv.hEvent = static_cast<HANDLE>(acceptEvent_);
   bool acceptPending = false;
+  bool acceptImmediate = false;
 
   auto resetOverlapped = [](OVERLAPPED& ov) {
     HANDLE ev = ov.hEvent;
@@ -1064,12 +1067,13 @@ void IpcServer::IoLoop() {
   };
 
   auto cancelAccept = [&]() {
-    if (acceptPending && listenPipe_) {
+    if (acceptPending && !acceptImmediate && listenPipe_) {
       ::CancelIoEx(static_cast<HANDLE>(listenPipe_), &acceptOv);
       DWORD dummy = 0;
       ::GetOverlappedResult(static_cast<HANDLE>(listenPipe_), &acceptOv, &dummy, TRUE);
-      acceptPending = false;
     }
+    acceptPending = false;
+    acceptImmediate = false;
   };
 
   auto startAccept = [&]() {
@@ -1078,13 +1082,16 @@ void IpcServer::IoLoop() {
     if (::ConnectNamedPipe(static_cast<HANDLE>(listenPipe_), &acceptOv)) {
       ::SetEvent(static_cast<HANDLE>(acceptEvent_));
       acceptPending = true;
+      acceptImmediate = true;
     } else {
       const DWORD err = ::GetLastError();
       if (err == ERROR_IO_PENDING) {
         acceptPending = true;
+        acceptImmediate = false;
       } else if (err == ERROR_PIPE_CONNECTED) {
         ::SetEvent(static_cast<HANDLE>(acceptEvent_));
         acceptPending = true;
+        acceptImmediate = true;
       }
     }
   };
@@ -1212,9 +1219,13 @@ void IpcServer::IoLoop() {
     }
 
     if (!stopping && acceptPending && ::WaitForSingleObject(static_cast<HANDLE>(acceptEvent_), 0) == WAIT_OBJECT_0) {
+      const bool wasImmediate = acceptImmediate;
       acceptPending = false;
+      acceptImmediate = false;
       DWORD acceptDummy = 0;
-      const BOOL acceptOk = ::GetOverlappedResult(static_cast<HANDLE>(listenPipe_), &acceptOv, &acceptDummy, FALSE);
+      const BOOL acceptOk = wasImmediate
+        ? TRUE
+        : ::GetOverlappedResult(static_cast<HANDLE>(listenPipe_), &acceptOv, &acceptDummy, FALSE);
       HANDLE acceptedPipe = static_cast<HANDLE>(listenPipe_);
       listenPipe_ = ::CreateNamedPipeW(
         wideName.c_str(),
