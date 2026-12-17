@@ -17,9 +17,9 @@ permissions:
 
 jobs:
   build-windows-module:
-    name: Build Bifrost-pxm.dll (Windows x64 / VS2022 v143)
+    name: Build Bifrost-pxm.dll (Windows x64 / MSVC 14.44 v143)
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Configure LF checkouts for deterministic source digest
@@ -40,10 +40,11 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Setup MSVC x64 Developer Environment (VS 2022 v143)
+      - name: Setup MSVC 14.44 (VS 2022 17.14 v143) x64 Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+          toolset: "14.44"
 
       - name: Verify MSVC compiler & Ninja versions
         shell: pwsh
@@ -76,10 +77,10 @@ jobs:
 
       - name: Restore cached PCL-pxi.lib
         id: cache-pcl
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.PCL_OUT }}
-          key: pcl-win64-vs2022-v143-cmake-${{ env.PCL_SHA }}
+          key: pcl-win64-msvc1444-cmake-${{ env.PCL_SHA }}
 
       - name: Build PCL-pxi.lib (Release | x64 via CMake + Ninja)
         if: steps.cache-pcl.outputs.cache-hit != 'true'
@@ -127,6 +128,13 @@ jobs:
             throw "Expected PCL library missing: $libPath"
           }
           Get-Item $libPath | Format-List FullName, Length
+
+      - name: Save compiled PCL-pxi.lib to cache immediately
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-win64-msvc1444-cmake-${{ env.PCL_SHA }}
 
       - name: Verify protocol, run native CoreTests, and build Bifrost-pxm.dll
         shell: pwsh

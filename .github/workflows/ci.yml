@@ -41,4 +41,4 @@ jobs:
           npm run bifrost:test
 
       - name: Verify clean npm package install & stdio handshake
-        run: npm run test:package -- --offline
+        run: npm run test:package

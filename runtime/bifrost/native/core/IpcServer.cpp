@@ -1056,9 +1056,25 @@ void IpcServer::IoLoop() {
   acceptOv.hEvent = static_cast<HANDLE>(acceptEvent_);
   bool acceptPending = false;
 
+  auto resetOverlapped = [](OVERLAPPED& ov) {
+    HANDLE ev = ov.hEvent;
+    std::memset(&ov, 0, sizeof(ov));
+    ov.hEvent = ev;
+    if (ev) ::ResetEvent(ev);
+  };
+
+  auto cancelAccept = [&]() {
+    if (acceptPending && listenPipe_) {
+      ::CancelIoEx(static_cast<HANDLE>(listenPipe_), &acceptOv);
+      DWORD dummy = 0;
+      ::GetOverlappedResult(static_cast<HANDLE>(listenPipe_), &acceptOv, &dummy, TRUE);
+      acceptPending = false;
+    }
+  };
+
   auto startAccept = [&]() {
-    if (!listenPipe_ || acceptPending) return;
-    ::ResetEvent(static_cast<HANDLE>(acceptEvent_));
+    if (!listenPipe_ || acceptPending || ioStop_.load(std::memory_order_acquire)) return;
+    resetOverlapped(acceptOv);
     if (::ConnectNamedPipe(static_cast<HANDLE>(listenPipe_), &acceptOv)) {
       ::SetEvent(static_cast<HANDLE>(acceptEvent_));
       acceptPending = true;
@@ -1087,11 +1103,45 @@ void IpcServer::IoLoop() {
   };
   std::unordered_map<std::uint64_t, WinClient> winClients;
 
+  auto closeWinClient = [](WinClient& wc, bool forceDisconnect) {
+    if (wc.pipe != INVALID_HANDLE_VALUE) {
+      if (wc.readPending || wc.writePending) {
+        ::CancelIoEx(wc.pipe, nullptr);
+        DWORD dummy = 0;
+        if (wc.readPending) {
+          ::GetOverlappedResult(wc.pipe, &wc.readOv, &dummy, TRUE);
+          wc.readPending = false;
+        }
+        if (wc.writePending) {
+          ::GetOverlappedResult(wc.pipe, &wc.writeOv, &dummy, TRUE);
+          wc.writePending = false;
+        }
+      }
+      // On graceful shutdown, omit DisconnectNamedPipe so unread buffered frames remain readable by clients (matching POSIX close()).
+      if (forceDisconnect) {
+        ::DisconnectNamedPipe(wc.pipe);
+      }
+      ::CloseHandle(wc.pipe);
+      wc.pipe = INVALID_HANDLE_VALUE;
+    }
+    if (wc.readOv.hEvent) { ::CloseHandle(wc.readOv.hEvent); wc.readOv.hEvent = nullptr; }
+    if (wc.writeOv.hEvent) { ::CloseHandle(wc.writeOv.hEvent); wc.writeOv.hEvent = nullptr; }
+  };
+
   startAccept();
-  while (!ioStop_.load(std::memory_order_acquire)) {
+  int drainIdleLoops = 0;
+  while (true) {
+    const bool stopping = ioStop_.load(std::memory_order_acquire);
+    if (stopping && acceptPending) {
+      cancelAccept();
+    }
+
     std::vector<HANDLE> handles;
     handles.push_back(static_cast<HANDLE>(wakeEvent_));
-    if (acceptPending) handles.push_back(static_cast<HANDLE>(acceptEvent_));
+    if (!stopping && acceptPending) handles.push_back(static_cast<HANDLE>(acceptEvent_));
+
+    std::vector<std::pair<std::uint64_t, std::string>> readyLines;
+    bool hasPendingWrites = false;
 
     // Pump queued writes from mutex_-protected clients_ into winClients and gather waitable events.
     {
@@ -1099,22 +1149,38 @@ void IpcServer::IoLoop() {
       for (auto& [cid, wc] : winClients) {
         auto it = clients_.find(cid);
         if (it == clients_.end()) { wc.closing = true; continue; }
-        if (!wc.writePending && !it->second.writeQueue.empty()) {
+        while (!wc.closing && !wc.writePending && !it->second.writeQueue.empty()) {
           wc.activeWrite = std::move(it->second.writeQueue.front());
           it->second.writeQueue.pop_front();
-          ::ResetEvent(wc.writeOv.hEvent);
+          resetOverlapped(wc.writeOv);
           DWORD written = 0;
-          if (!::WriteFile(wc.pipe, wc.activeWrite.data(), static_cast<DWORD>(wc.activeWrite.size()), &written, &wc.writeOv)) {
-            if (::GetLastError() == ERROR_IO_PENDING) wc.writePending = true;
-            else wc.closing = true;
+          if (::WriteFile(wc.pipe, wc.activeWrite.data(), static_cast<DWORD>(wc.activeWrite.size()), &written, &wc.writeOv)) {
+            wc.activeWrite.clear();
+          } else if (::GetLastError() == ERROR_IO_PENDING) {
+            wc.writePending = true;
+          } else {
+            wc.closing = true;
           }
         }
-        if (!wc.readPending && !wc.closing) {
-          ::ResetEvent(wc.readOv.hEvent);
+        if (!wc.closing && (wc.writePending || !it->second.writeQueue.empty())) {
+          hasPendingWrites = true;
+        }
+        while (!stopping && !wc.readPending && !wc.closing) {
+          resetOverlapped(wc.readOv);
           DWORD got = 0;
           if (::ReadFile(wc.pipe, wc.readChunk, sizeof(wc.readChunk), &got, &wc.readOv)) {
-            ::SetEvent(wc.readOv.hEvent);
-            wc.readPending = true;
+            if (got == 0) {
+              wc.closing = true;
+            } else if (wc.readBuf.size() + got > kMaxFrameBytes) {
+              wc.closing = true;
+            } else {
+              wc.readBuf.append(wc.readChunk, got);
+              std::size_t nl = 0;
+              while ((nl = wc.readBuf.find('\n')) != std::string::npos) {
+                readyLines.emplace_back(cid, wc.readBuf.substr(0, nl));
+                wc.readBuf.erase(0, nl + 1);
+              }
+            }
           } else if (::GetLastError() == ERROR_IO_PENDING) {
             wc.readPending = true;
           } else {
@@ -1122,16 +1188,33 @@ void IpcServer::IoLoop() {
           }
         }
         if (!wc.closing) {
-          if (wc.readPending && handles.size() < MAXIMUM_WAIT_OBJECTS) handles.push_back(wc.readOv.hEvent);
+          if (!stopping && wc.readPending && handles.size() < MAXIMUM_WAIT_OBJECTS) handles.push_back(wc.readOv.hEvent);
           if (wc.writePending && handles.size() < MAXIMUM_WAIT_OBJECTS) handles.push_back(wc.writeOv.hEvent);
         }
       }
     }
 
-    ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, 100);
+    if (stopping && !hasPendingWrites) {
+      break;
+    }
 
-    if (acceptPending && ::WaitForSingleObject(static_cast<HANDLE>(acceptEvent_), 0) == WAIT_OBJECT_0) {
+    if (!readyLines.empty()) {
+      for (const auto& [cid, line] : readyLines) HandleLine(cid, line);
+      continue;
+    }
+
+    const DWORD waitMs = stopping ? 20 : 100;
+    const DWORD waitRes = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, waitMs);
+    if (stopping && waitRes == WAIT_TIMEOUT) {
+      if (++drainIdleLoops >= 25) break;
+    } else {
+      drainIdleLoops = 0;
+    }
+
+    if (!stopping && acceptPending && ::WaitForSingleObject(static_cast<HANDLE>(acceptEvent_), 0) == WAIT_OBJECT_0) {
       acceptPending = false;
+      DWORD acceptDummy = 0;
+      const BOOL acceptOk = ::GetOverlappedResult(static_cast<HANDLE>(listenPipe_), &acceptOv, &acceptDummy, FALSE);
       HANDLE acceptedPipe = static_cast<HANDLE>(listenPipe_);
       listenPipe_ = ::CreateNamedPipeW(
         wideName.c_str(),
@@ -1146,7 +1229,7 @@ void IpcServer::IoLoop() {
       startAccept();
 
       std::uint64_t cid = 0;
-      {
+      if (acceptOk || ::GetLastError() == ERROR_PIPE_CONNECTED) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (clients_.size() < kMaxClients && state_ != State::Stopped) {
           cid = nextClientId_++;
@@ -1170,7 +1253,6 @@ void IpcServer::IoLoop() {
       }
     }
 
-    std::vector<std::pair<std::uint64_t, std::string>> readyLines;
     std::vector<std::uint64_t> toClose;
     for (auto& [cid, wc] : winClients) {
       if (wc.writePending && ::WaitForSingleObject(wc.writeOv.hEvent, 0) == WAIT_OBJECT_0) {
@@ -1203,26 +1285,20 @@ void IpcServer::IoLoop() {
     for (const auto cid : toClose) {
       auto it = winClients.find(cid);
       if (it != winClients.end()) {
-        ::CancelIo(it->second.pipe);
-        ::DisconnectNamedPipe(it->second.pipe);
-        ::CloseHandle(it->second.pipe);
-        if (it->second.readOv.hEvent) ::CloseHandle(it->second.readOv.hEvent);
-        if (it->second.writeOv.hEvent) ::CloseHandle(it->second.writeOv.hEvent);
+        closeWinClient(it->second, true);
         winClients.erase(it);
       }
       std::lock_guard<std::mutex> lock(mutex_);
       clients_.erase(cid);
+      clientCount_.store(clients_.size(), std::memory_order_release);
     }
 
     for (const auto& [cid, line] : readyLines) HandleLine(cid, line);
   }
 
+  cancelAccept();
   for (auto& [cid, wc] : winClients) {
-    ::CancelIo(wc.pipe);
-    ::DisconnectNamedPipe(wc.pipe);
-    ::CloseHandle(wc.pipe);
-    if (wc.readOv.hEvent) ::CloseHandle(wc.readOv.hEvent);
-    if (wc.writeOv.hEvent) ::CloseHandle(wc.writeOv.hEvent);
+    closeWinClient(wc, false);
   }
   winClients.clear();
   std::lock_guard<std::mutex> lock(mutex_);
