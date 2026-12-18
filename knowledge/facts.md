@@ -154,6 +154,12 @@ Harvested from the pre-v2 KB (git 4786a13) 2026-07-28.
   srcWindow)` (usage in `<PI>/src/scripts/AutoDBE.js`, `NBExtractPI.js`).
 
 ## PJSR / Bifrost API
+- ⛔ Never call interactive `window.close()` in headless PJSR: even on saved, unmodified images with
+  nonempty processing history, PixInsight spawns a synchronous modal Qt dialog ("Unsaved process
+  instances will be permanently lost — Close this window anyway?") that deadlocks the GUI root
+  thread and Bifrost IPC. Always close windows via `manage_windows` (`closeIds` or `closeAllExcept`,
+  which checks `isModified || !filePath` non-blockingly when `discardUnsavedChanges:false`) or
+  `window.forceClose()`.
 - `ImageWindow.windowById(id)` can be `null` or a null wrapper depending on host path/version;
   check both `window === null` and `window.isNull`.
 - ⛔ XISF format hints are SESSION-STICKY: one hinted `saveAs` mutates later unhinted saves.

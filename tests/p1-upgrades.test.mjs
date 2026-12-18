@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BifrostClient } from "../build/bifrost/client.js";
@@ -180,4 +181,101 @@ test("clone_image, set_mask, manage_windows, run_pipeline, and workspace checkpo
   const restored = await client.callTool({ name: "workspace_checkpoint", arguments: { action: "restore", dir } });
   assert.equal(restored.isError, undefined);
   assert.deepEqual(restored.structuredContent.data.alreadyOpen, ["A"]);
+});
+
+test("manage_windows and run_pipeline close never invoke blocking window.close() and support closeAllExcept + skippedUnsaved", async (t) => {
+  const mkWin = (id, { isModified, filePath }) => ({
+    isNull: false,
+    isModified,
+    filePath,
+    mainView: { id },
+    forceClosed: false,
+    closeCalled: false,
+    close() {
+      this.closeCalled = true;
+      throw new Error(`Blocking interactive close() must never be called for ${id}`);
+    },
+    forceClose() {
+      this.forceClosed = true;
+      const idx = openWindows.indexOf(this);
+      if (idx >= 0) openWindows.splice(idx, 1);
+    },
+  });
+
+  let openWindows = [];
+  const executedCodes = [];
+  const sandboxRuntime = {
+    async request(operation, args) {
+      assert.equal(operation, "script.evaluate");
+      executedCodes.push(args.code);
+      const codeNoComments = args.code.replace(/\/\/[^\n]*/g, "");
+      assert.equal(/\b(?:w|cw|ow)\.close\s*\(/.test(codeNoComments), false, "generated PJSR must never invoke blocking .close()");
+      const ctx = {
+        ImageWindow: {
+          get windows() { return openWindows; },
+          windowById(id) { return openWindows.find((w) => w.mainView.id === id) ?? null; },
+        },
+        View: { viewById() { return null; } },
+        Date,
+        JSON,
+        Math,
+      };
+      const value = vm.runInNewContext(args.code, ctx);
+      return { value };
+    },
+  };
+
+  const server = createServer(sandboxRuntime);
+  const client = new Client({ name: "close-safety-test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  t.after(async () => { await client.close(); await server.close(); });
+  await server.connect(a); await client.connect(b);
+
+  // 1. discardUnsavedChanges:false with closeAllExcept skips dirty/unsaved windows and force-closes saved unmodified ones
+  openWindows = [
+    mkWin("KeepHero", { isModified: true, filePath: "" }),
+    mkWin("L_ss_t125", { isModified: false, filePath: "C:/work/L_ss_t125.xisf" }),
+    mkWin("DirtySaved", { isModified: true, filePath: "C:/work/dirty.xisf" }),
+    mkWin("UnsavedTmp", { isModified: false, filePath: "" }),
+  ];
+  const protectedRes = await client.callTool({
+    name: "manage_windows",
+    arguments: { closeAllExcept: ["KeepHero"], discardUnsavedChanges: false },
+  });
+  assert.equal(protectedRes.isError, undefined);
+  assert.deepEqual(protectedRes.structuredContent.data.closed, ["L_ss_t125"]);
+  assert.deepEqual(protectedRes.structuredContent.data.skippedUnsaved, ["DirtySaved", "UnsavedTmp"]);
+  assert.match(protectedRes.content[0].text, /skippedUnsaved: DirtySaved, UnsavedTmp/);
+  assert.deepEqual(openWindows.map((w) => w.mainView.id), ["KeepHero", "DirtySaved", "UnsavedTmp"]);
+
+  // 2. Default discardUnsavedChanges:true with closeAllExcept force-closes all non-kept windows silently
+  const forceRes = await client.callTool({
+    name: "manage_windows",
+    arguments: { closeAllExcept: ["KeepHero"] },
+  });
+  assert.equal(forceRes.isError, undefined);
+  assert.deepEqual(forceRes.structuredContent.data.closed, ["DirtySaved", "UnsavedTmp"]);
+  assert.deepEqual(forceRes.structuredContent.data.skippedUnsaved, []);
+  assert.deepEqual(openWindows.map((w) => w.mainView.id), ["KeepHero"]);
+
+  // 3. run_pipeline close step with discardUnsavedChanges:false also avoids blocking close()
+  openWindows = [
+    mkWin("SavedClean", { isModified: false, filePath: "C:/work/clean.xisf" }),
+    mkWin("UnsavedMask", { isModified: true, filePath: "" }),
+  ];
+  const pipeRes = await client.callTool({
+    name: "run_pipeline",
+    arguments: {
+      steps: [
+        { action: "close", viewId: "SavedClean", discardUnsavedChanges: false },
+        { action: "close", viewId: "UnsavedMask", discardUnsavedChanges: false },
+      ],
+    },
+  });
+  assert.equal(pipeRes.isError, undefined);
+  assert.equal(pipeRes.structuredContent.data.completed[0].closed, true);
+  assert.equal(pipeRes.structuredContent.data.completed[0].skippedUnsaved, false);
+  assert.equal(pipeRes.structuredContent.data.completed[1].closed, false);
+  assert.equal(pipeRes.structuredContent.data.completed[1].skippedUnsaved, true);
+  assert.deepEqual(openWindows.map((w) => w.mainView.id), ["UnsavedMask"]);
 });

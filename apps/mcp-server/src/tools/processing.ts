@@ -50,7 +50,7 @@ const pipelineStepSchema = z.object({
   enabled: z.boolean().optional().describe("For 'set_mask': enable or disable mask"),
   inverted: z.boolean().optional().describe("For 'set_mask': invert mask"),
   showMask: z.boolean().optional().describe("For 'set_mask': show mask overlay"),
-  discardUnsavedChanges: z.boolean().optional().describe("For 'close': force-close without dialog (default true)"),
+  discardUnsavedChanges: z.boolean().optional().describe("For 'close': force-close without dialog (default true; pass false to skip windows with unsaved edits without opening a blocking modal)"),
 }).strict();
 
 const pipelineResultSchema = z.object({
@@ -280,7 +280,8 @@ export function registerProcessingTools(server: McpServer, bifrost: BifrostPort)
     "run_script",
     "Execute inline PJSR (code) OR load and execute a PixInsight script file from disk (scriptPath, automatically running " +
       "the PJSR preprocessor to expand #include <pjsr/...>, #include \"...\", #define/#ifdef/#endif, and strip #feature-*). " +
-      "Inline code can also enable preprocess:true. Full-capability escape hatch; use async:true + get_request_status for long jobs.",
+      "Inline code can also enable preprocess:true. Never call ImageWindow.close() (it opens a blocking GUI modal that deadlocks Bifrost); " +
+      "always use window.forceClose() or manage_windows. Full-capability escape hatch; use async:true + get_request_status for long jobs.",
     {
       code: z.string().optional().describe("Inline PJSR JavaScript source (mutually exclusive with scriptPath)"),
       scriptPath: z.string().min(1).optional()

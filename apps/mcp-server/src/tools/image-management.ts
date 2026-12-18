@@ -32,6 +32,7 @@ const cloneResultSchema = z.object({ sourceViewId: z.string(), newId: z.string()
 const maskResultSchema = z.object({ viewId: z.string(), hasMask: z.boolean(), maskId: z.string().nullable(), enabled: z.boolean(), inverted: z.boolean(), showMask: z.boolean() }).passthrough();
 const manageResultSchema = z.object({
   closed: z.array(z.string()),
+  skippedUnsaved: z.array(z.string()).default([]),
   iconized: z.array(z.string()),
   shown: z.array(z.string()),
   stfUpdated: z.array(z.string()).default([]),
@@ -218,10 +219,13 @@ export function registerPixInsightExclusiveImageTools(server: McpServer, bifrost
 
   defineTool(server, bifrost,
     "manage_windows",
-    "Close, iconize, show/restore, or update GUI ScreenTransferFunction (STF) on one or more PixInsight image windows in a single call.",
+    "Close (specific closeIds or closeAllExcept), iconize, show/restore, or update GUI ScreenTransferFunction (STF) on one or more PixInsight image windows in a single non-blocking call (never opens modal close dialogs).",
     {
       closeIds: z.array(z.string().min(1)).max(64).default([]).describe("Window IDs to close"),
-      discardUnsavedChanges: z.boolean().default(true).describe("Force-close closeIds without prompting (default true; pass false to protect unsaved edits)"),
+      closeAllExcept: z.array(z.string().min(1)).max(64).optional()
+        .describe("Close every open image window EXCEPT these window IDs (non-blocking; ideal for cleaning up dozens of temporary views in one call)"),
+      discardUnsavedChanges: z.boolean().default(true)
+        .describe("Force-close target windows without prompting (default true). Pass false to skip windows with unsaved pixel edits (reported in skippedUnsaved) while still force-closing saved unmodified windows—never opens a blocking GUI confirmation dialog."),
       iconizeIds: z.array(z.string().min(1)).max(64).default([]).describe("Window IDs to minimize to desktop icons"),
       showIds: z.array(z.string().min(1)).max(64).default([]).describe("Window IDs to show/restore"),
       stfIds: z.array(z.string().min(1)).max(64).default([]).describe("View IDs whose live GUI STF should be updated (does not alter pixel data)"),
@@ -231,10 +235,11 @@ export function registerPixInsightExclusiveImageTools(server: McpServer, bifrost
       targetBackground: z.number().min(0.01).max(0.95).optional().describe("Target background median for auto/auto_unlinked STF (default 0.25)"),
       displayFunction: displayFunctionSchema.optional().describe("Explicit 4x5 STF matrix required when stfMode='explicit'"),
     },
-    async ({ closeIds, discardUnsavedChanges, iconizeIds, showIds, stfIds, stfMode, shadowsClipping, targetBackground, displayFunction }, target) => {
+    async ({ closeIds, closeAllExcept, discardUnsavedChanges, iconizeIds, showIds, stfIds, stfMode, shadowsClipping, targetBackground, displayFunction }, target) => {
       try {
         const data = await execPjsrJson(target, manageWindowsScript({
           closeIds,
+          ...(closeAllExcept !== undefined ? { closeAllExcept } : {}),
           discardUnsavedChanges,
           iconizeIds,
           showIds,
@@ -246,6 +251,7 @@ export function registerPixInsightExclusiveImageTools(server: McpServer, bifrost
         }), undefined, manageResultSchema);
         const parts: string[] = [];
         if (data.closed.length) parts.push(`closed: ${data.closed.join(", ")}`);
+        if (data.skippedUnsaved && data.skippedUnsaved.length) parts.push(`skippedUnsaved: ${data.skippedUnsaved.join(", ")}`);
         if (data.iconized.length) parts.push(`iconized: ${data.iconized.join(", ")}`);
         if (data.shown.length) parts.push(`shown: ${data.shown.join(", ")}`);
         if (data.stfUpdated && data.stfUpdated.length) parts.push(`stf(${stfMode}): ${data.stfUpdated.join(", ")}`);

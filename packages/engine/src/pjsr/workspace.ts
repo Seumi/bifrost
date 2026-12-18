@@ -127,6 +127,7 @@ export function setMaskScript(
 
 export function manageWindowsScript(options: {
   closeIds?: string[];
+  closeAllExcept?: string[];
   discardUnsavedChanges?: boolean;
   iconizeIds?: string[];
   showIds?: string[];
@@ -136,8 +137,22 @@ export function manageWindowsScript(options: {
   targetBackground?: number;
   displayFunction?: number[][];
 }): string {
+  const closeAllExceptBlock = options.closeAllExcept !== undefined
+    ? `
+  var keepList = ${JSON.stringify(options.closeAllExcept)};
+  var keepSet = {};
+  for (var ki = 0; ki < keepList.length; ++ki) keepSet[keepList[ki]] = true;
+  var openSnap = ImageWindow.windows.slice();
+  for (var wi = 0; wi < openSnap.length; ++wi) {
+    var ow = openSnap[wi];
+    if (!ow || ow.isNull) continue;
+    var oid = ow.mainView.id;
+    if (keepSet[oid] || handledClose[oid]) continue;
+    tryCloseWindow(ow, oid);
+  }`
+    : "";
   return `(function(){
-  var closed = [], iconized = [], shown = [], stfUpdated = [], missing = [];
+  var closed = [], skippedUnsaved = [], iconized = [], shown = [], stfUpdated = [], missing = [];
   var closeIds = ${JSON.stringify(options.closeIds ?? [])};
   var discard = ${JSON.stringify(options.discardUnsavedChanges ?? true)};
   var iconizeIds = ${JSON.stringify(options.iconizeIds ?? [])};
@@ -148,12 +163,24 @@ export function manageWindowsScript(options: {
   var targetB = ${JSON.stringify(options.targetBackground ?? 0.25)};
   var explicitStf = ${JSON.stringify(options.displayFunction ?? null)};
   var mtf = function(m, x){ if (x <= 0) return 0; if (x >= 1) return 1; return ((m - 1)*x)/(((2*m - 1)*x) - m); };
+  var handledClose = {};
+  function tryCloseWindow(w, id) {
+    handledClose[id] = true;
+    // Never call interactive ImageWindow close: PixInsight spawns a synchronous modal Qt dialog
+    // (even on saved, unmodified images with nonempty processing history) that deadlocks
+    // the GUI root thread and Bifrost IPC. Check dirty/unsaved state in PJSR and forceClose().
+    if (!discard && (w.isModified || !w.filePath)) {
+      skippedUnsaved.push(id);
+      return;
+    }
+    w.forceClose();
+    closed.push(id);
+  }
   for (var i = 0; i < closeIds.length; ++i) {
     var w = ImageWindow.windowById(closeIds[i]);
     if (!w || w.isNull) { missing.push(closeIds[i]); continue; }
-    if (discard) w.forceClose(); else w.close();
-    closed.push(closeIds[i]);
-  }
+    tryCloseWindow(w, closeIds[i]);
+  }${closeAllExceptBlock}
   for (var i = 0; i < iconizeIds.length; ++i) {
     var w = ImageWindow.windowById(iconizeIds[i]);
     if (!w || w.isNull) { missing.push(iconizeIds[i]); continue; }
@@ -219,7 +246,7 @@ export function manageWindowsScript(options: {
     v.stf = stf;
     stfUpdated.push(v.fullId || stfIds[i]);
   }
-  return JSON.stringify({ closed: closed, iconized: iconized, shown: shown, stfUpdated: stfUpdated, missing: missing });
+  return JSON.stringify({ closed: closed, skippedUnsaved: skippedUnsaved, iconized: iconized, shown: shown, stfUpdated: stfUpdated, missing: missing });
 })()`;
 }
 
@@ -326,10 +353,16 @@ export function pipelineScript(steps: PipelineStep[], cleanupViewIds: string[]):
         completed.push({ step: i, action: "remove_mask", viewId: tw.mainView.id, durationMs: Date.now() - t0 });
       } else if (s.action === "close") {
         var cw = ImageWindow.windowById(s.viewId);
+        var closedStep = false, skippedUnsavedStep = false;
         if (cw && !cw.isNull) {
-          if (s.discardUnsavedChanges !== false) cw.forceClose(); else cw.close();
+          if (s.discardUnsavedChanges === false && (cw.isModified || !cw.filePath)) {
+            skippedUnsavedStep = true;
+          } else {
+            cw.forceClose();
+            closedStep = true;
+          }
         }
-        completed.push({ step: i, action: "close", viewId: s.viewId, durationMs: Date.now() - t0 });
+        completed.push({ step: i, action: "close", viewId: s.viewId, closed: closedStep, skippedUnsaved: skippedUnsavedStep, durationMs: Date.now() - t0 });
       } else if (s.action === "iconize") {
         var iw = findWin(s.viewId);
         iw.show();
