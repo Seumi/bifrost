@@ -2,9 +2,11 @@
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { SirilSessionManager } from "@bifrost/engine/bifrost/siril-session";
+import { resolveServerOptions } from "./configuration.js";
 import { createSirilServer } from "./siril/server.js";
 
 async function main(): Promise<void> {
+  const options = resolveServerOptions();
   const session = new SirilSessionManager();
   const cfg = session.getConfig();
   const discovered = (await session.discoverInstances()).filter((i) => i.live && i.compatible);
@@ -19,7 +21,7 @@ async function main(): Promise<void> {
     console.error("No live Siril bridge detected; run Scripts -> Python Scripts -> Bifrost_Bridge.py in Siril 1.4+.");
   }
 
-  const server = createSirilServer(session);
+  const server = createSirilServer(session, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error("Bifrost Siril MCP server started (stdio transport)");

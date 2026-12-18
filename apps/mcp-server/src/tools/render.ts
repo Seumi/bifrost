@@ -45,7 +45,7 @@ function toRectTuple(rect: number[] | undefined): [number, number, number, numbe
  * render_view supports both single-view inspection (viewId) and multi-view
  * native PixInsight side-by-side comparison plates (viewIds, 2-4 views).
  */
-export function registerRenderTools(server: McpServer, bifrost: BifrostPort, options: { criticPack?: boolean } = {}): void {
+export function registerRenderTools(server: McpServer, bifrost: BifrostPort, options: { criticPack?: boolean; studio?: boolean } = {}): void {
 
   const INLINE_JPEG_QUALITY = 95;
   const FILE_JPEG_QUALITY = 100;
@@ -248,7 +248,7 @@ export function registerRenderTools(server: McpServer, bifrost: BifrostPort, opt
       }
     },
     true,
-    { title: "Render PixInsight View", _meta: STUDIO_TOOL_META },
+    options.studio ? { title: "Render PixInsight View", _meta: STUDIO_TOOL_META } : { title: "Render PixInsight View" },
   );
 
   if (!options.criticPack) return;

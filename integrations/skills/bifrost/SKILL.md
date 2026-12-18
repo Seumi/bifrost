@@ -31,9 +31,6 @@ description: "Drive PixInsight via Bifrost MCP tools: inspect open images, take 
 4. **Re-measure after changes**: statistics identical to before execution may indicate a no-op; check `effects.created/closed/changed` first.
 5. **Inspect and compare visually with `render_view`**: output is **JPEG only**. Pass `viewId` for a single-image preview or `viewIds` (2–4 views) to generate a pure PI-native titled side-by-side comparison sheet; prefer `inline:true` to automatically clean up temporary files.
 6. Windows and checkpoints: `clone_image`, `set_mask`, `manage_windows` (non-blocking batch-close `closeIds` or `closeAllExcept`, iconize `iconizeIds`, show `showIds`, and update desktop GUI STF `stfIds` in one call), and `workspace_checkpoint({action:"save"|"restore", dir})` for resuming work across days/sessions.
-7. Collaborative processing plan & visual selection (`manage_plan` & `open_studio`):
-   - For multi-step sessions, record your overall strategy and phased steps via `manage_plan({action:"set", ...})`, update step statuses (`upsert_step`) as you progress, and read/respond to user review comments (`add_comment`, `resolve_comment`) shown live in Bifrost Studio's Plan tab.
-   - Whenever you produce 2–6 candidate branches or parameter trials for the user to inspect and choose from, call `open_studio({comparisonTitle, comparisonPrompt, stf, rect?, candidates:[{viewId, label, summary, badge?}, ...]})` to push an interactive comparison & selection gallery straight into Bifrost Studio (updates the open side pane directly so the user can view side-by-side, 1:1 inspect, Split/Blink A↔B, pick a winner, and send their decision + tweak notes back to you).
 
 For controlled comparisons, use `measure_image` with `kind:"regions"` to measure multiple `viewIds` on the same coordinate grid, preserving sample counts, invalid sample counts,
 overflow/clipping rates, quantiles, relative comparisons, and native-pixel-scale deltas. Metrics do not automatically judge visual quality or prove registration.
@@ -45,7 +42,7 @@ jump explicitly via `target:{kind:"position",viewId,position}`. A `checkpoint` i
 rewritten. Saves, explicit-path renders, and container exports attach `.sothis.jsonl` artifact receipts recording
 source identity and file SHA256; receipts are not pixel backups and do not prove pixel-by-pixel equality between disk and current memory.
 
-There are **21** model-visible default tools (plus 1 app-only Studio renderer `bifrost_app_render`, 22 total in `tools/list`: 6 image/window + 3 preview/mask/metadata + 2 unified measurement/rendering + 5 process/script/pipeline + 3 history/checkpoint + 2 Studio & processing plan `open_studio`/`manage_plan`). `discover_assets`, `render_critic_pack`, `export_container`, and `list_instances` are enabled on demand (`BIFROST_MCP_OPTIONAL_TOOLS=all`, 26 total); when absent from `tools/list`, accomplish work using combinations of the default tools. When one or more metrics fail in a multi-metric `measure_image` call, it returns `isError` along with the completed measurement results—never treat partial success as a full suite completion.
+There are **19** default tools (6 image/window + 3 preview/mask/metadata + 2 unified measurement/rendering + 5 process/script/pipeline + 3 history/checkpoint). `discover_assets`, `render_critic_pack`, `export_container`, and `list_instances` are enabled on demand (`BIFROST_MCP_OPTIONAL_TOOLS=all`, 23 total); when absent from `tools/list`, accomplish work using combinations of the default tools. When one or more metrics fail in a multi-metric `measure_image` call, it returns `isError` along with the completed measurement results—never treat partial success as a full suite completion.
 
 ## On-Demand Reference Material
 

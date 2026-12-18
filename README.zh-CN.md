@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-**Bifrost**（`bifrost-pixinsight`）是一个同时支持 **PixInsight 1.9.4+** 与 **Siril 1.4+** 的双引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`），并共享同一套交互式暗房工作台（**Bifrost Studio**）。
+**Bifrost**（`bifrost-pixinsight`）是一个同时支持 **PixInsight 1.9.4+** 与 **Siril 1.4+** 的双引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
 
 它可将 **PixInsight**（独立 C++20 PCL 原生模块 `Bifrost-pxm` + 嵌入式 V8 PJSR 引擎）与 **Siril**（免编译 `sirilpy` 实时 GUI 桥接或自动拉起的无头 `siril-cli` 工作进程）直接连接到 **Antigravity**、**Claude Code / Desktop**、**Cursor**、**Codex** 等 AI Agent。
 
@@ -63,13 +63,12 @@
 - **Siril 1.4+ 引擎 —— 免费、跨平台、零编译（`runtime/siril/`）**：
   - **双运行模式自动协同**：优先连接运行中的 **Siril 实时 GUI 桥接**（`Scripts → Python Scripts → Bifrost_Bridge.py`），实现画布、ROI、撤销/重做与 STF 显示模式实时同步；未启动 GUI 时自动按需拉起受控的**无头 `siril-cli` 后台工作进程**（支持 FITS、XISF、TIFF、单反 RAW、SER、PNG、JPEG）。
   - **全量命令、管线与 NumPy 像素脚本**：直接执行任意原生 Siril 1.4 命令（`subsky`、`bgextract`、`platesolve`、`spcc`、`pcc`、`rmgreen`、`ght`、`asinh`、`mtf`、`starnet`、`deconv`、`denoise`、`pm`、`crop`、`calibrate`、`register`、`stack`）、原子化多步管线（`run_siril_pipeline`），以及带 `siril` 与 `np` 上下文的 32-bit NumPy/Python 像素脚本（`run_siril_python`）。
-  - **32-bit 虚拟快照与叠加前单帧序列筛片**：通过 `manage_snapshots` 无损保存/恢复 32-bit FITS 快照，在 Bifrost Studio 中一键 A/B 分屏、空格闪烁与多图网格对比；支持 `inspect_sequence` / `filter_sequence` 按 FWHM、加权 FWHM、圆度与天空背景在叠加前自动筛除劣质单帧（`.seq`）。
+  - **32-bit 虚拟快照与叠加前单帧序列筛片**：通过 `manage_snapshots` 无损保存/恢复 32-bit FITS 快照以供 A/B 对比与安全回滚；支持 `inspect_sequence` / `filter_sequence` 按 FWHM、加权 FWHM、圆度与天空背景在叠加前自动筛除劣质单帧（`.seq`）。
   - **32-bit 科学诊断与星点伪影质检**：共享 `measure_image` 诊断能力（直方图、噪声、背景梯度、色偏中性度、5 区域 PSF/倾斜 + 32-bit 星点后期伪影审计——检测黑环、过曝/漂白星核、色边、色斑与非普朗克色星点，以及 WCS）。
-- **共享交互式 MCP App 界面 —— Bifrost Studio（SEP-1865）**：
-  - 零外部 CDN 依赖的单文件 HTML/Canvas/SVG 暗房工作台（`ui://bifrost/studio.html`，`text/html;profile=mcp-app`），原生兼容 **Antigravity**（会话内联检视器、右侧 `+` 边栏 `aux_pane`、侧栏全页 `global`）及标准 SEP-1865 宿主（如 Claude、带 `dsh-mcp-apps` 的 DeepSeek Harness），纯文本宿主自动优雅降级。
-  - **PixInsight 与 Siril 共用一套工作台**（统一模式下支持实时切换引擎），中英文双语界面，内置前后 **分屏滑块（Split Slider）**、**空格键闪烁对比（Blink）**、以光标为中心的 1:1 像素缩放平移、实时 STF 切换（`auto` / `auto_unlinked` / `asis` / `view`）、交互式 ROI 框选、**多候选方案对比画廊**、协作式 **后期计划与审阅看板**（`manage_plan`）、历史时间轴以及原生 SVG 科学诊断图表。
+- **原生内联渲染与多图并排对比**：
+  - 零弹窗原生 JPEG 渲染与 PixInsight `Bitmap + Graphics` 带标题 2–4 图并排对比板（`render_view(viewIds=[...], inline=true)`），支持共享裁切 `rect`、锁定 `displayFunction` 并自动清理临时文件。
 - **三种灵活的 MCP 服务入口**：
-  - **`bifrost`**（`build/unified-index.js`）：统一双引擎服务器，单一 Bifrost Studio 自动探测并在 PixInsight 与 Siril 间实时切换。
+  - **`bifrost`**（`build/unified-index.js`）：统一双引擎服务器，自动探测并在 PixInsight 与 Siril 间无缝切换。
   - **`bifrost-pixinsight`**（`build/index.js`）：纯 PixInsight 专用 MCP 服务器。
   - **`bifrost-siril`**（`build/siril-index.js`）：纯 Siril 1.4+ 专用 MCP 服务器（完全无需安装 PixInsight）。
 
@@ -84,7 +83,6 @@
 | [`packages/contracts/`](packages/contracts/) | 版本化 `bifrost/2` 协议类型与运行时校验 Schema（`@bifrost/contracts`）。 |
 | [`packages/engine/`](packages/engine/) | 持久化 NDJSON 流式 IPC 客户端、PixInsight & Siril 实例探测与无头自动拉起管理器、PJSR `#include` 预处理器、测量/渲染/工作流构建器，以及经实证的 PixInsight 行为事实库（`@bifrost/engine`）。 |
 | [`apps/mcp-server/`](apps/mcp-server/) | MCP 服务器适配层（`@bifrost/mcp-server`），构建产出 `build/unified-index.js`（双引擎统一入口）、`build/index.js`（PixInsight）与 `build/siril-index.js`（Siril）。 |
-| [`apps/web/src/studio/`](apps/web/src/studio/) | 纯浏览器端 TypeScript MCP App UI（Bifrost Studio + 交互式检视器，打包产物为 `build/ui/studio.html`）。 |
 | [`integrations/skills/`](integrations/skills/) | 三套内置 Agent Skills —— [`bifrost`](integrations/skills/bifrost/SKILL.md)（PixInsight + 实证 `facts.md`）、[`bifrost-siril`](integrations/skills/bifrost-siril/SKILL.md)（Siril 1.4+）与 [`astro-postprocessing-craft`](integrations/skills/astro-postprocessing-craft/SKILL.md)（双引擎通用深空后期工艺指南、色彩美学与 7 维出图终审）。 |
 | [`tooling/`](tooling/) | 跨平台构建、签名、发布打包、Siril GUI 桥接安装、校验、探针、依赖边界检查与测试工具。 |
 | [`docs/`](docs/) | 协议规范、图像/历史契约、安装指南、验证手册与 MCP 工具完整参考。 |
@@ -93,7 +91,6 @@
 
 ```text
 packages/contracts  --->  packages/engine  --->  apps/mcp-server
-apps/web/src/studio (纯浏览器 UI；零 Node.js 或 engine 导入)
 runtime/bifrost     (完全独立的 C++20 PCL 模块)
 runtime/siril       (完全独立的 Python sirilpy 桥接)
 ```
@@ -153,7 +150,7 @@ Bifrost 在 [GitHub Releases](https://github.com/Seumi/bifrost/releases) 提供�
 
 | 入口模式 | 本地构建路径 | `npx` 命令名 | 适用场景 |
 | --- | --- | --- | --- |
-| **统一双引擎（PixInsight + Siril）** | `build/unified-index.js` | `bifrost` | 单一服务 + 单一 Bifrost Studio，自动识别并实时切换双引擎 |
+| **统一双引擎（PixInsight + Siril）** | `build/unified-index.js` | `bifrost` | 单一双引擎服务，自动识别并在 PixInsight 与 Siril 间无缝切换 |
 | **仅 PixInsight** | `build/index.js` | `bifrost-pixinsight` | 专注 PixInsight 的 MCP 工具面 |
 | **仅 Siril 1.4+** | `build/siril-index.js` | `bifrost-siril` | 专注 Siril 的免费跨平台 MCP 工具面（无需安装 PixInsight） |
 
@@ -212,7 +209,7 @@ npm run skill:verify -- --dir ~/.agents/skills
 | --- | --- | --- |
 | **图像与窗口（6）** | `list_open_images`、`inspect_image`、`open_image`、`clone_image`、`save_image`、`manage_windows` | 窗口元信息检查、无损 XISF 保存、非破坏性成品导出（`bitDepth`/`iccProfile`/`maxEdge`/`quality`）、批量关闭/图标化/显示，以及 GUI STF 实时同步（`auto`/`auto_unlinked`/`reset`/`explicit`）。 |
 | **ROI、蒙版与元数据（3）** | `set_mask`、`manage_previews`、`manage_metadata` | 蒙版绑定/反转/开关、ROI 预览框（`Window->Preview01`）、FITS 关键字读写，以及跨窗口复制 FITS/WCS/`RGBWorkingSpace`。 |
-| **科学测量、渲染与 Studio（4）** | `measure_image`、`render_view`、`open_studio`、`manage_plan` | 单次调用混合执行 PJSR（`statistics`、`noise`、`gradient`、`neutrality`、`stars`、`structure_color`、`regions`）与原生 C++20 PCL（`psf`、`histogram`、`wcs`）指标；单图预览与 2–4 图原生并排对比图；交互式 Bifrost Studio 与协作式后期计划看板。 |
+| **科学测量与渲染（2）** | `measure_image`、`render_view` | 单次调用混合执行 PJSR（`statistics`、`noise`、`gradient`、`neutrality`、`stars`、`structure_color`、`regions`）与原生 C++20 PCL（`psf`、`histogram`、`wcs`）指标；内联 JPEG 预览与 2–4 图原生带标题并排对比板。 |
 | **进程与脚本（5）** | `get_process_parameters`、`run_process`、`run_pipeline`、`run_script`、`get_request_status` | 已安装进程目录（省略 `processId`）、原生 PCL 参数元数据与预检、进程或桌面 Process Icon 执行（`iconId`）、带保证清理的原子化多步管线、支持 `#include` 预处理的内联/文件 PJSR 执行，以及异步任务状态查询。 |
 | **历史与检查点（3）** | `get_history`、`seek_history`、`workspace_checkpoint` | 带书签的分页历史检查、确定性历史跳转，以及全工作区 32-bit 无损 XISF 快照保存/恢复（附一键 `restore_workspace.js`）。 |
 | **可选扩展（4）** | `discover_assets`、`render_critic_pack`、`export_container`、`list_instances` | 通过 `BIFROST_MCP_OPTIONAL_TOOLS` 启用：磁盘 PJSR 脚本与桌面 Process Icon 发现、盲审质检图包、原生 XPSM ProcessContainer 导出与多实例发现。 |
@@ -224,7 +221,7 @@ npm run skill:verify -- --dir ~/.agents/skills
 | **图像、显示与快照（6）** | `list_open_images`、`inspect_image`、`open_image`、`save_image`、`manage_snapshots`、`manage_display` | 读写 FITS/XISF/TIFF/RAW/PNG/JPEG、创建/恢复 32-bit 无损虚拟快照以供 A/B 对比，以及实时 GUI ROI 框选与 STF 显示同步。 |
 | **命令、管线与 Python（4）** | `run_siril_command`、`run_siril_pipeline`、`run_siril_python`、`set_working_directory` | 执行任意 Siril 1.4 原生命令（`subsky`、`bgextract`、`spcc`、`ght`、`rmgreen`、`starnet`、`deconv`、`denoise`、`platesolve`、`pm` 等）、带自动前后快照的原子化管线、基于 `sirilpy` 的 32-bit NumPy/Python 像素处理，以及工作目录切换（`cd`）。 |
 | **单帧序列质检（2）** | `inspect_sequence`、`filter_sequence` | 检查 `.seq` 序列逐帧 FWHM、加权 FWHM、圆度、背景亮度与星数，并在叠加前按阈值自动剔除离群单帧。 |
-| **科学测量、渲染与 Studio（4）** | `measure_image`、`render_view`、`open_studio`、`manage_plan` | 32-bit 科学诊断（直方图、噪声、梯度、中性度、5 区域 PSF/倾斜 + 星点后期伪影审计、WCS）、MTF 拉伸预览、共享 Bifrost Studio 暗房与协作式后期计划看板。 |
+| **科学测量与渲染（2）** | `measure_image`、`render_view` | 32-bit 科学诊断（直方图、噪声、梯度、中性度、5 区域 PSF/倾斜 + 星点后期伪影审计、WCS）以及带 1:1 ROI 裁切的 MTF 拉伸内联 JPEG 预览。 |
 | **历史与实例管理（3）** | `get_history`、`seek_history`、`list_instances` | FITS 历史检查、相对步进撤销/重做（`delta`）、命名撤销点，以及实时 GUI / 无头 `siril-cli` 工作进程管理。 |
 
 ---
@@ -233,7 +230,7 @@ npm run skill:verify -- --dir ~/.agents/skills
 
 ```bash
 npm install
-npm run build             # 编译全部 workspace 并打包统一入口、PixInsight、Siril 与 Studio
+npm run build             # 编译全部 workspace 并打包统一入口、PixInsight 与 Siril 服务
 npm test                  # 构建、校验文档本地链接并运行全量 Node 与 Siril 实机测试
 npm run test:package      # 打包 npm tarball、洁净安装并校验 stdio MCP 与 Skills
 npm run check:boundaries  # 强制校验 workspace 依赖边界

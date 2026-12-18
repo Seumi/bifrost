@@ -20,17 +20,15 @@ test("server factory registers Bifrost-backed tools and keeps arbitrary scripts 
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name);
   assert.deepEqual([...names].sort(), [
-    "bifrost_app_render", "clone_image", "get_history", "get_process_parameters", "get_request_status",
-    "inspect_image", "list_open_images", "manage_metadata", "manage_plan", "manage_previews",
-    "manage_windows", "measure_image", "open_image", "open_studio", "render_view", "run_pipeline",
+    "clone_image", "get_history", "get_process_parameters", "get_request_status",
+    "inspect_image", "list_open_images", "manage_metadata", "manage_previews",
+    "manage_windows", "measure_image", "open_image", "render_view", "run_pipeline",
     "run_process", "run_script", "save_image", "seek_history", "set_mask",
     "workspace_checkpoint",
   ].sort());
   for (const tool of tools) {
     assert.ok(tool.outputSchema); assert.equal(typeof tool.annotations.readOnlyHint, "boolean");
-    if (tool.name !== "manage_plan") {
-      assert.ok(tool.inputSchema.properties.instanceId, `${tool.name} must support per-call routing`);
-    }
+    assert.ok(tool.inputSchema.properties.instanceId, `${tool.name} must support per-call routing`);
   }
   for (const retired of ["snapshot", "restore", "undo", "redo", "get_full_history", "checkpoint_history", "restore_history_checkpoint", "validate_process", "use_instance"])
     assert.equal(names.includes(retired), false, `${retired} must not preserve obsolete semantics`);

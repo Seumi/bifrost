@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Bifrost** (`bifrost-pixinsight`) is a dual-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting both **PixInsight 1.9.4+** and **Siril 1.4+** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`) and one shared interactive darkroom workbench (**Bifrost Studio**).
+**Bifrost** (`bifrost-pixinsight`) is a dual-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting both **PixInsight 1.9.4+** and **Siril 1.4+** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
 
 It connects **PixInsight** (via a standalone C++20 PCL native module `Bifrost-pxm` + embedded V8 PJSR engine) and **Siril** (via a zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
 
@@ -63,13 +63,12 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 - **Siril 1.4+ Engine — Free, Cross-Platform, Zero-Compile (`runtime/siril/`)**:
   - **Dual Execution Modes**: automatically prefers a **Live Siril GUI** bridge (`Scripts → Python Scripts → Bifrost_Bridge.py`) for real-time canvas, ROI, Undo/Redo, and STF display sync, and transparently falls back to an **auto-spawned headless `siril-cli`** worker when no GUI bridge is running (supports FITS, XISF, TIFF, DSLR RAW, SER, PNG, JPEG).
   - **Full Command, Pipeline & NumPy Control**: run any native Siril 1.4 command (`subsky`, `bgextract`, `platesolve`, `spcc`, `pcc`, `rmgreen`, `ght`, `asinh`, `mtf`, `starnet`, `deconv`, `denoise`, `pm`, `crop`, `calibrate`, `register`, `stack`), atomic multi-step pipelines (`run_siril_pipeline`), and custom 32-bit NumPy pixel processing (`run_siril_python`) with `siril` and `np` in scope.
-  - **32-Bit Virtual Snapshots & Subframe Sequence Culling**: capture lossless 32-bit FITS snapshots (`manage_snapshots`) for instant A/B Split, Space-Blink, and Multi-Grid comparisons in Bifrost Studio; inspect and cull `.seq` subframe sequences by FWHM, weighted FWHM, roundness, and sky background before stacking (`inspect_sequence` / `filter_sequence`).
+  - **32-Bit Virtual Snapshots & Subframe Sequence Culling**: capture lossless 32-bit FITS snapshots (`manage_snapshots`) for instant A/B comparisons and safe rollbacks; inspect and cull `.seq` subframe sequences by FWHM, weighted FWHM, roundness, and sky background before stacking (`inspect_sequence` / `filter_sequence`).
   - **32-Bit Scientific Diagnostics**: shared `measure_image` diagnostics (histogram, noise, gradient, neutrality, 5-zone PSF/tilt + Star Post-Processing Artifact Audit for dark rings, clipped cores, chromatic fringes, chroma blotches, and non-Planckian stars, plus WCS).
-- **Shared Interactive MCP App UI — Bifrost Studio (SEP-1865)**:
-  - Self-contained single-file HTML/Canvas/SVG darkroom workbench (`ui://bifrost/studio.html`, `text/html;profile=mcp-app`, zero external CDN dependencies) compatible with **Antigravity** (inline inspector, `+` side pane `aux_pane`, and sidebar `global` page) and standard SEP-1865 hosts (e.g., Claude, DeepSeek Harness with `dsh-mcp-apps`), while degrading cleanly on text-only MCP hosts.
-  - Unified across **PixInsight and Siril** (with live engine switching in unified mode), bilingual English / Simplified Chinese, featuring Before/After **Split Slider**, **Blink (Spacebar)**, cursor-centered 1:1 pixel zoom/pan, live STF switcher (`auto` / `auto_unlinked` / `asis` / `view`), interactive ROI box selection (`1:1 Crop`, `PI Preview`, `Attach ROI`, `Ask AI`), **Candidate Comparison & Picker Gallery**, collaborative **Processing Plan & Review** board (`manage_plan`), history timeline scrubber, and native SVG scientific diagnostic charts.
+- **Native Inline Rendering & Multi-View Comparison Plates**:
+  - Zero-window native JPEG rendering and PixInsight `Bitmap + Graphics` labeled 2–4 view comparison sheets (`render_view(viewIds=[...], inline=true)`), with shared crop `rect`, shared `displayFunction`, and automatic temp-file cleanup.
 - **Three Flexible MCP Server Entrypoints**:
-  - **`bifrost`** (`build/unified-index.js`): unified dual-engine server exposing **one** Bifrost Studio that auto-detects and live-switches between PixInsight and Siril.
+  - **`bifrost`** (`build/unified-index.js`): unified dual-engine server that auto-detects and switches seamlessly between PixInsight and Siril.
   - **`bifrost-pixinsight`** (`build/index.js`): PixInsight-only MCP server.
   - **`bifrost-siril`** (`build/siril-index.js`): Siril-only MCP server (no PixInsight installation required).
 
@@ -84,7 +83,6 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 | [`packages/contracts/`](packages/contracts/) | Versioned `bifrost/2` protocol types and runtime validation schemas (`@bifrost/contracts`). |
 | [`packages/engine/`](packages/engine/) | Persistent NDJSON stream IPC client, PixInsight & Siril live discovery / auto-spawn session manager, PJSR `#include` preprocessor, measurement/render/workflow builders, and verified PixInsight behavior facts (`@bifrost/engine`). |
 | [`apps/mcp-server/`](apps/mcp-server/) | MCP server adapters (`@bifrost/mcp-server`) bundled to `build/unified-index.js`, `build/index.js` (PixInsight), and `build/siril-index.js` (Siril). |
-| [`apps/web/src/studio/`](apps/web/src/studio/) | Browser-only TypeScript MCP App UI (Bifrost Studio + Interactive Inspector, bundled to `build/ui/studio.html`). |
 | [`integrations/skills/`](integrations/skills/) | Three bundled Agent Skills — [`bifrost`](integrations/skills/bifrost/SKILL.md) (PixInsight + verified `facts.md`), [`bifrost-siril`](integrations/skills/bifrost-siril/SKILL.md) (Siril 1.4+), and [`astro-postprocessing-craft`](integrations/skills/astro-postprocessing-craft/SKILL.md) (dual-engine deep-sky workflow craft, color aesthetics & 7-dimension release audit). |
 | [`tooling/`](tooling/) | Cross-platform build, signing, release packaging, Siril GUI bridge installer, verification, probe, boundary-check, and test tooling. |
 | [`docs/`](docs/) | Protocol specification, image/history contracts, installation, verification, and MCP tool reference. |
@@ -93,7 +91,6 @@ Dependency direction is strictly enforced by `npm run check:boundaries`:
 
 ```text
 packages/contracts  --->  packages/engine  --->  apps/mcp-server
-apps/web/src/studio (pure browser UI; zero Node.js or engine imports)
 runtime/bifrost     (fully independent C++20 PCL module)
 runtime/siril       (fully independent Python sirilpy bridge)
 ```
@@ -153,7 +150,7 @@ Build locally (`npm install && npm run build`) or use `npx` once published to np
 
 | Entrypoint | Local Path | `npx` Binary | Use Case |
 | --- | --- | --- | --- |
-| **Unified (PixInsight + Siril)** | `build/unified-index.js` | `bifrost` | One server + one Bifrost Studio; auto-detects & live-switches engines |
+| **Unified (PixInsight + Siril)** | `build/unified-index.js` | `bifrost` | One dual-engine server; auto-detects & switches seamlessly between PixInsight and Siril |
 | **PixInsight only** | `build/index.js` | `bifrost-pixinsight` | Dedicated PixInsight MCP surface |
 | **Siril only** | `build/siril-index.js` | `bifrost-siril` | Dedicated Siril 1.4+ MCP surface (no PixInsight needed) |
 
@@ -212,7 +209,7 @@ Flat, strict JSON Schemas (zero `prefixItems` or tuple arrays) for broad compati
 | --- | --- | --- |
 | **Images & Windows (6)** | `list_open_images`, `inspect_image`, `open_image`, `clone_image`, `save_image`, `manage_windows` | Window inspection, lossless XISF saving, non-destructive deliverable export (`bitDepth`/`iccProfile`/`maxEdge`/`quality`), batch close/iconize/show, and live GUI STF sync (`auto`/`auto_unlinked`/`reset`/`explicit`). |
 | **ROI, Masks & Metadata (3)** | `set_mask`, `manage_previews`, `manage_metadata` | Mask attach/invert/toggle, ROI Previews (`Window->Preview01`), FITS keyword read/write, and cross-window FITS/WCS/`RGBWorkingSpace` copy. |
-| **Measurement, Rendering & Studio (4)** | `measure_image`, `render_view`, `open_studio`, `manage_plan` | Single-call mixed PJSR (`statistics`, `noise`, `gradient`, `neutrality`, `stars`, `structure_color`, `regions`) + native C++20 PCL (`psf`, `histogram`, `wcs`) metrics; JPEG previews & 2–4 view comparison plates; interactive Bifrost Studio & collaborative Processing Plan. |
+| **Measurement & Rendering (2)** | `measure_image`, `render_view` | Single-call mixed PJSR (`statistics`, `noise`, `gradient`, `neutrality`, `stars`, `structure_color`, `regions`) + native C++20 PCL (`psf`, `histogram`, `wcs`) metrics; inline JPEG previews & 2–4 view native labeled comparison plates. |
 | **Processes & Scripts (5)** | `get_process_parameters`, `run_process`, `run_pipeline`, `run_script`, `get_request_status` | Installed process catalog (omit `processId`), native PCL parameter metadata & preflight validation, process or desktop Process Icon execution (`iconId`), atomic multi-step pipelines with guaranteed cleanup, inline or file PJSR execution with `#include` preprocessing, and async status polling. |
 | **History & Checkpoints (3)** | `get_history`, `seek_history`, `workspace_checkpoint` | Paginated history inspection with bookmarks, deterministic history navigation, and lossless 32-bit XISF workspace save/restore with a standalone 1-click `restore_workspace.js`. |
 | **Optional Extensions (4)** | `discover_assets`, `render_critic_pack`, `export_container`, `list_instances` | Enabled via `BIFROST_MCP_OPTIONAL_TOOLS`: disk PJSR script & desktop Process Icon discovery, blind QA critic packs, native XPSM ProcessContainer export, and multi-instance discovery. |
@@ -224,7 +221,7 @@ Flat, strict JSON Schemas (zero `prefixItems` or tuple arrays) for broad compati
 | **Images, Display & Snapshots (6)** | `list_open_images`, `inspect_image`, `open_image`, `save_image`, `manage_snapshots`, `manage_display` | Load/save FITS/XISF/TIFF/RAW/PNG/JPEG, capture/restore lossless 32-bit virtual snapshots for A/B comparison, and get/set/clear live GUI ROI & STF display sync. |
 | **Commands, Pipelines & Python (4)** | `run_siril_command`, `run_siril_pipeline`, `run_siril_python`, `set_working_directory` | Execute any Siril 1.4 command (`subsky`, `bgextract`, `spcc`, `ght`, `rmgreen`, `starnet`, `deconv`, `denoise`, `platesolve`, `pm`, etc.), atomic pipelines with auto before/after snapshots, custom 32-bit NumPy/Python via `sirilpy`, and working directory management (`cd`). |
 | **Subframe Sequence QC (2)** | `inspect_sequence`, `filter_sequence` | Inspect `.seq` per-frame FWHM, weighted FWHM, roundness, sky background, and star counts, and cull outlier subframes before stacking. |
-| **Measurement, Rendering & Studio (4)** | `measure_image`, `render_view`, `open_studio`, `manage_plan` | 32-bit scientific diagnostics (histogram, noise, gradient, neutrality, 5-zone PSF/tilt + Star Post-Processing Artifact Audit, WCS), MTF-stretched previews, shared Bifrost Studio darkroom, and collaborative Processing Plan. |
+| **Measurement & Rendering (2)** | `measure_image`, `render_view` | 32-bit scientific diagnostics (histogram, noise, gradient, neutrality, 5-zone PSF/tilt + Star Post-Processing Artifact Audit, WCS) and MTF-stretched inline JPEG previews with 1:1 ROI crops. |
 | **History & Instances (3)** | `get_history`, `seek_history`, `list_instances` | FITS processing history inspection, relative Undo/Redo (`delta`), named undo states, and Live GUI / headless `siril-cli` worker management. |
 
 ---
@@ -233,7 +230,7 @@ Flat, strict JSON Schemas (zero `prefixItems` or tuple arrays) for broad compati
 
 ```bash
 npm install
-npm run build             # Compile workspaces and bundle unified, PixInsight, Siril & Studio
+npm run build             # Compile workspaces and bundle unified, PixInsight & Siril servers
 npm test                  # Build, check docs links, and run all Node + live Siril tests
 npm run test:package      # Pack tarball, install cleanly, verify stdio MCP & skills
 npm run check:boundaries  # Enforce strict workspace dependency boundaries

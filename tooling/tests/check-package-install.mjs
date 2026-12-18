@@ -42,9 +42,9 @@ try {
   const installedPackage = path.join(installDir, "node_modules", artifact.name);
   const entry = path.join(installedPackage, "build", "index.js");
   const defaults = [
-    "bifrost_app_render", "clone_image", "get_history", "get_process_parameters", "get_request_status",
-    "inspect_image", "list_open_images", "manage_metadata", "manage_plan", "manage_previews",
-    "manage_windows", "measure_image", "open_image", "open_studio", "render_view", "run_pipeline",
+    "clone_image", "get_history", "get_process_parameters", "get_request_status",
+    "inspect_image", "list_open_images", "manage_metadata", "manage_previews",
+    "manage_windows", "measure_image", "open_image", "render_view", "run_pipeline",
     "run_process", "run_script", "save_image", "seek_history", "set_mask",
     "workspace_checkpoint",
   ];
@@ -63,19 +63,13 @@ try {
       if (JSON.stringify(names) !== JSON.stringify(expected))
         throw new Error(`Installed package has the wrong ${optional || "default"} tool surface: ${names.join(", ")}`);
       for (const tool of tools) {
-        if (tool.name !== "list_instances" && tool.name !== "manage_plan" && !tool.inputSchema.properties?.instanceId)
+        if (tool.name !== "list_instances" && !tool.inputSchema.properties?.instanceId)
           throw new Error(`Installed ${tool.name} lacks per-call instance routing`);
       }
       if (optional === "") {
-        const { resources } = await client.listResources();
-        const studioRes = resources.find((r) => r.uri === "ui://bifrost/studio.html");
-        if (!studioRes || studioRes.mimeType !== "text/html;profile=mcp-app") {
-          throw new Error("Installed package missing MCP App resource ui://bifrost/studio.html");
-        }
-        const readRes = await client.readResource({ uri: "ui://bifrost/studio.html" });
-        const html = readRes.contents?.[0]?.text ?? "";
-        if (!html.includes("Bifrost Studio") || html.length < 1000) {
-          throw new Error("Installed package returned invalid MCP App HTML bundle");
+        const listed = await client.listResources().catch(() => ({ resources: [] }));
+        if ((listed.resources ?? []).some((r) => r.uri === "ui://bifrost/studio.html")) {
+          throw new Error("Installed package unexpectedly advertised hidden Studio UI by default");
         }
       }
       console.log(`Clean package install OK: ${artifact.name}@${artifact.version}, ${names.length} MCP tools (${optional || "default"})`);

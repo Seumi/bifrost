@@ -16,7 +16,7 @@ test("optional tools are individually selectable and default to absent", async (
   for (const names of [[], ...OPTIONAL_TOOLS.map((name) => [name]), [...OPTIONAL_TOOLS]]) {
     const client = await connect(t, {}, { optionalTools: names });
     const { tools } = await client.listTools(), actual = tools.map((tool) => tool.name);
-    assert.equal(actual.length, 22 + names.length);
+    assert.equal(actual.length, 19 + names.length);
     for (const name of OPTIONAL_TOOLS) assert.equal(actual.includes(name), names.includes(name));
     assert.equal(actual.includes("use_instance"), false);
   }
@@ -32,7 +32,7 @@ test("optional-tool environment accepts explicit selections and rejects unknown 
 });
 
 test("all MCP tool schemas avoid tuple prefixItems/array-items so strict clients never drop parameters", async (t) => {
-  const client = await connect(t, {}, { optionalTools: [...OPTIONAL_TOOLS] });
+  const client = await connect(t, {}, { optionalTools: [...OPTIONAL_TOOLS], studio: true });
   const { tools } = await client.listTools();
   assert.equal(tools.length, 22 + OPTIONAL_TOOLS.length);
   function inspectSchema(node, path) {

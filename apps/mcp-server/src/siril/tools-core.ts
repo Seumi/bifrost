@@ -15,7 +15,7 @@ export function registerSirilExclusiveTools(server: McpServer, session: SirilSes
     server,
     session,
     "manage_snapshots",
-    "Create, list, restore, or delete lossless 32-bit FITS snapshots of Siril's active canvas without disrupting Siril's workflow. Snapshots appear in Bifrost Studio for instant A/B Split, Space-Blink, Multi-Grid comparison, and Before->After quantitative deltas.",
+    "Create, list, restore, or delete lossless 32-bit FITS snapshots of Siril's active canvas without disrupting Siril's workflow, enabling instant A/B rendering, quantitative deltas, and safe rollbacks.",
     {
       action: z.enum(["list", "create", "restore", "delete"]).describe("Snapshot operation"),
       name: z.string().min(1).max(120).optional().describe("Snapshot name/ID (required for restore/delete; optional auto-name for create)"),
@@ -57,7 +57,7 @@ export function registerSirilExclusiveTools(server: McpServer, session: SirilSes
     server,
     session,
     "run_siril_pipeline",
-    "Execute an ordered sequence of Siril commands atomically with optional automatic 32-bit snapshots before and after for instant A/B verification in Bifrost Studio.",
+    "Execute an ordered sequence of Siril commands atomically with optional automatic 32-bit snapshots before and after for safe rollback and A/B verification.",
     {
       steps: z.array(z.union([
         z.string().min(1),

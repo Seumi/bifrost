@@ -210,6 +210,7 @@ export function createUnifiedServer(
   options: UnifiedServerOptions = {},
 ): McpServer {
   const enabled = optionalTools(options);
+  const studioEnabled = Boolean(options.studio);
   let activeEngine: EngineName = options.defaultEngine ?? "pixinsight";
   let latestComparison: Record<string, unknown> | null = null;
   let latestMedia: LocalMediaItem[] = [];
@@ -219,7 +220,6 @@ export function createUnifiedServer(
     version,
     icons: [{ src: iconUri, mimeType: "image/svg+xml", sizes: ["any"] }],
   });
-  const saveRoiCapture = registerRoiCaptureResource(server);
 
   const resolveEngine = (requested?: EngineName): EngineName => {
     if (requested === "pixinsight" || requested === "siril") return requested;
@@ -407,8 +407,8 @@ export function createUnifiedServer(
     }
   };
 
-  // Single unified MCP App resource
-  if (typeof server.registerResource === "function") {
+  // Single unified MCP App resource (opt-in via BIFROST_ENABLE_STUDIO=1)
+  if (studioEnabled && typeof server.registerResource === "function") {
     server.registerResource(
       "Bifrost Studio",
       STUDIO_RESOURCE_URI,
@@ -855,8 +855,10 @@ export function createUnifiedServer(
     false,
   );
 
-  // --- THE ONE AND ONLY Unified Bifrost Studio Entrypoint ---
+  // --- Opt-in Unified Bifrost Studio Entrypoint (hidden unless BIFROST_ENABLE_STUDIO=1) ---
 
+  if (studioEnabled) {
+  const saveRoiCapture = registerRoiCaptureResource(server);
   defineTool(
     server,
     piClient,
@@ -1045,6 +1047,7 @@ export function createUnifiedServer(
     false,
     { title: "Switch Bifrost Engine", _meta: APP_ONLY_META },
   );
+  }
 
   defineTool(
     server,
@@ -1085,8 +1088,10 @@ export function createUnifiedServer(
     false,
   );
 
-  // --- Collaborative Plan & Review ---
-  registerPlanTools(server, piClient);
+  // --- Collaborative Plan & Review (opt-in with Studio) ---
+  if (studioEnabled) {
+    registerPlanTools(server, piClient);
+  }
 
   // --- PixInsight-Exclusive Tools ---
   registerPixInsightExclusiveImageTools(server, piClient);

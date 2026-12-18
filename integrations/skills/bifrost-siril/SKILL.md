@@ -1,6 +1,6 @@
 ---
 name: bifrost-siril
-description: Drive Siril 1.4+ via Bifrost Siril MCP tools (Live GUI or auto-spawned headless siril-cli): open/save FITS/XISF/RAW/TIFF, execute Siril commands and pipelines, run NumPy/Python pixel processing via sirilpy, capture 32-bit virtual snapshots for A/B & multi-grid comparison, inspect/cull subframe sequences before stacking, run 32-bit scientific diagnostics (histogram, noise, gradient, neutrality, PSF/tilt, star post-processing audit, WCS), and collaborate visually in Bifrost Studio. Use when the user mentions Siril, .seq sequences, Siril commands (subsky, bgextract, spcc, ght, rmgreen, starnet, platesolve), or wants free/cross-platform astronomical post-processing without PixInsight.
+description: Drive Siril 1.4+ via Bifrost Siril MCP tools (Live GUI or auto-spawned headless siril-cli): open/save FITS/XISF/RAW/TIFF, execute Siril commands and pipelines, run NumPy/Python pixel processing via sirilpy, capture 32-bit virtual snapshots for A/B comparison and rollback, inspect/cull subframe sequences before stacking, and run 32-bit scientific diagnostics (histogram, noise, gradient, neutrality, PSF/tilt, star post-processing audit, WCS) with inline JPEG renders. Use when the user mentions Siril, .seq sequences, Siril commands (subsky, bgextract, spcc, ght, rmgreen, starnet, platesolve), or wants free/cross-platform astronomical post-processing without PixInsight.
 ---
 
 # Bifrost Siril Workflow Guide
@@ -13,12 +13,12 @@ Bifrost Siril connects seamlessly to **Siril 1.4+** in two modes using one unifi
 
 1. **Inspect & Establish Baseline**:
    - Call `list_open_images` or `open_image` to load the target FITS/XISF/TIFF.
-   - Capture an initial 32-bit snapshot with `manage_snapshots(action="create", name="00_linear")` so the user can always A/B Split or Space-Blink against the starting state in Bifrost Studio.
-   - Run `measure_image` (`histogram`, `noise`, `gradient`, `neutrality`, `psf`, `wcs`) and `open_studio` to inspect visually and quantitatively.
+   - Capture an initial 32-bit snapshot with `manage_snapshots(action="create", name="00_linear")` so you can always compare against or roll back to the starting state.
+   - Run `measure_image` (`histogram`, `noise`, `gradient`, `neutrality`, `psf`, `wcs`) and `render_view` to inspect visually and quantitatively.
 
 2. **Safe Processing with Automatic Snapshots & Undo**:
    - Use `run_siril_command` for individual Siril commands (`subsky`, `bgextract`, `platesolve`, `spcc`, `pcc`, `rmgreen`, `ght`, `asinh`, `mtf`, `autostretch`, `starnet`, `deconv`, `denoise`, `pm`, `crop`).
-   - Use `run_siril_pipeline` with `snapshotBefore` / `snapshotAfter` for multi-step operations so both versions appear side-by-side in Bifrost Studio.
+   - Use `run_siril_pipeline` with `snapshotBefore` / `snapshotAfter` for multi-step operations so both versions can be compared and restored cleanly.
    - Use `run_siril_python` for custom 32-bit NumPy math (`siril` and `np` are in scope; wrap pixel writes in `with siril.image_lock(): siril.set_image_pixeldata(arr)`).
    - Use `seek_history(delta=-1)` / `manage_snapshots(action="restore", name=...)` to roll back cleanly.
 
@@ -27,5 +27,5 @@ Bifrost Siril connects seamlessly to **Siril 1.4+** in two modes using one unifi
    - Call `filter_sequence(maxFwhm=..., minRoundness=..., maxBackground=...)` to exclude outlier subframes before stacking.
 
 4. **Visual Verification & Star Audit**:
-   - After every major step (background extraction, SPCC, GHT stretch, deconvolution, star recombination), call `measure_image` (`psf` includes 5-zone sensor tilt + full 32-bit Star Post-Processing Artifact Audit for dark rings, clipped/bleached cores, chromatic fringes, chroma blotches, and non-Planckian stars) and update `open_studio` with `viewId` and `compareViewId` pointing at the before snapshot.
+   - After every major step (background extraction, SPCC, GHT stretch, deconvolution, star recombination), call `measure_image` (`psf` includes 5-zone sensor tilt + full 32-bit Star Post-Processing Artifact Audit for dark rings, clipped/bleached cores, chromatic fringes, chroma blotches, and non-Planckian stars) and inspect before/after snapshots via `render_view` (full frame and 1:1 `rect` crops).
    - Pair with the companion **`astro-postprocessing-craft`** skill (installed alongside `bifrost-siril` via `npm run skill:install`) for deep-sky processing principles, broadband/narrowband strategies, color aesthetics, and the 7-dimension pre-release audit.

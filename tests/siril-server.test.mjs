@@ -10,8 +10,8 @@ import { SirilSessionManager } from "../build/bifrost/siril-session.js";
 import { findSirilCliPath, resolveSirilBridgeScriptPath } from "../build/bifrost/siril-config.js";
 import { startMockIpcServer } from "./helpers/mock-ipc-server.mjs";
 
-async function connectSirilMcp(session) {
-  const server = createSirilServer(session);
+async function connectSirilMcp(session, options) {
+  const server = createSirilServer(session, options);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "siril-test", version: "0.2.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -24,10 +24,11 @@ async function connectSirilMcp(session) {
   };
 }
 
-test("bifrost-siril exposes Siril-native tool surface without PixInsight PJSR/PCL tools", async () => {
+test("bifrost-siril exposes Siril-native tool surface without PixInsight PJSR/PCL tools and hides Studio by default", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "bifrost-siril-surface-"));
   const session = new SirilSessionManager({ homeDir: tmp, autoSpawnCli: false });
   const { client, close } = await connectSirilMcp(session);
+  const studioConn = await connectSirilMcp(session, { studio: true });
   try {
     const { tools } = await client.listTools();
     const names = new Set(tools.map((t) => t.name));
@@ -50,20 +51,20 @@ test("bifrost-siril exposes Siril-native tool surface without PixInsight PJSR/PC
       "list_instances",
       "measure_image",
       "render_view",
-      "open_studio",
-      "bifrost_app_render",
-      "manage_plan",
     ]) {
       assert.ok(names.has(expected), `Missing Siril tool: ${expected}`);
     }
 
-    // PixInsight-only tools must not leak into Siril MCP surface
-    for (const forbidden of ["run_process", "get_process_parameters", "run_script", "manage_previews", "set_mask"]) {
-      assert.ok(!names.has(forbidden), `PixInsight-only tool leaked into Siril server: ${forbidden}`);
+    // Studio & PixInsight-only tools must not leak into default Siril MCP surface
+    for (const forbidden of [
+      "open_studio", "bifrost_app_render", "manage_plan",
+      "run_process", "get_process_parameters", "run_script", "manage_previews", "set_mask",
+    ]) {
+      assert.ok(!names.has(forbidden), `Unexpected tool leaked into default Siril server: ${forbidden}`);
     }
 
-    // Verify open_studio advertises Siril host info even when disconnected
-    const studioRes = await client.callTool({ name: "open_studio", arguments: {} });
+    // Opt-in Studio still advertises Siril host info even when disconnected
+    const studioRes = await studioConn.client.callTool({ name: "open_studio", arguments: {} });
     const data = studioRes.structuredContent?.data;
     assert.equal(data.host.engine, "siril");
     assert.equal(data.host.displayName, "Siril");
@@ -71,6 +72,7 @@ test("bifrost-siril exposes Siril-native tool surface without PixInsight PJSR/PC
     assert.equal(data.host.capabilities.nativeMeasure, true);
     assert.equal(data.connected, false);
   } finally {
+    await studioConn.close();
     await close();
     await session.close();
     await fs.rm(tmp, { recursive: true, force: true });
@@ -131,7 +133,7 @@ test(
       bridgeScriptPath: resolveSirilBridgeScriptPath(),
       workingDirectory: tmp,
     });
-    const { client, close } = await connectSirilMcp(session);
+    const { client, close } = await connectSirilMcp(session, { studio: true });
 
     try {
       // 1. Auto-spawn headless siril-cli and generate a synthetic 32-bit RGB FITS with stars + gradient

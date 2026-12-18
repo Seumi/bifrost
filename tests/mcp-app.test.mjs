@@ -6,9 +6,10 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../build/server.js";
+import { resolveServerOptions } from "../build/configuration.js";
 
-async function connect(t, runtime, options) {
-  const server = createServer(runtime, options);
+async function connect(t, runtime, options = {}) {
+  const server = createServer(runtime, { studio: true, ...options });
   const client = new Client({ name: "mcp-app-test", version: "1.0.0" });
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   t.after(async () => {
@@ -19,6 +20,24 @@ async function connect(t, runtime, options) {
   await client.connect(clientTransport);
   return client;
 }
+
+test("Bifrost Studio UI and tools are hidden by default and opt-in via BIFROST_ENABLE_STUDIO=1", async (t) => {
+  assert.equal(resolveServerOptions({}).studio, false);
+  assert.equal(resolveServerOptions({ BIFROST_MCP_OPTIONAL_TOOLS: "all" }).studio, false);
+  assert.equal(resolveServerOptions({ BIFROST_ENABLE_STUDIO: "1" }).studio, true);
+
+  const client = await connect(t, {}, { studio: false, optionalTools: ["render_critic_pack", "list_instances"] });
+  const { tools } = await client.listTools();
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  assert.equal(byName.has("open_studio"), false);
+  assert.equal(byName.has("bifrost_app_render"), false);
+  assert.equal(byName.has("manage_plan"), false);
+  assert.equal(byName.get("render_view")?._meta?.ui, undefined);
+  assert.equal(byName.get("render_view")?._meta?.["ui/resourceUri"], undefined);
+
+  const listed = await client.listResources().catch(() => ({ resources: [] }));
+  assert.equal((listed.resources ?? []).some((r) => r.uri === "ui://bifrost/studio.html"), false);
+});
 
 test("SEP-1865 MCP App resource is registered as a self-contained single-file HTML bundle", async (t) => {
   const client = await connect(t, {});

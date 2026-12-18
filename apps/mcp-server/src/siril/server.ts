@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SirilSessionManager } from "@bifrost/engine/bifrost/siril-session";
+import type { ServerOptions } from "../configuration.js";
 import { registerPlanTools } from "../tools/plan.js";
 import { registerSirilCoreTools } from "./tools-core.js";
 import { registerSirilAnalysisTools } from "./tools-analysis.js";
@@ -10,18 +11,21 @@ const version = __BIFROST_VERSION__;
 const iconUri = __BIFROST_ICON_URI__;
 
 /**
- * Creates the Bifrost Siril MCP server (19 focused tools: Siril commands/pipelines,
+ * Creates the Bifrost Siril MCP server (17 focused default tools: Siril commands/pipelines,
  * Python/NumPy scripting, 32-bit virtual snapshots, subframe sequence inspection/culling,
- * 32-bit scientific diagnostics, shared Bifrost Studio darkroom UI, and Processing Plan).
+ * 32-bit scientific diagnostics & rendering; plus opt-in Bifrost Studio UI & Plan when `options.studio` is true).
  */
-export function createSirilServer(session: SirilSessionManager): McpServer {
+export function createSirilServer(session: SirilSessionManager, options: Pick<ServerOptions, "studio"> = {}): McpServer {
+  const studioEnabled = Boolean(options.studio);
   const server = new McpServer({
     name: "bifrost-siril",
     version,
     icons: [{ src: iconUri, mimeType: "image/svg+xml", sizes: ["any"] }],
   });
   registerSirilCoreTools(server, session);
-  registerSirilAnalysisTools(server, session);
-  registerPlanTools(server, session);
+  registerSirilAnalysisTools(server, session, { studio: studioEnabled });
+  if (studioEnabled) {
+    registerPlanTools(server, session);
+  }
   return server;
 }

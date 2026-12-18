@@ -59,4 +59,4 @@ Applies to: **Mono LRGB**, **OSC broadband RGB**, **HaLRGB (broadband + narrowba
 ## 4. Siril 1.4+ Broadband Workflow Notes (`bifrost-siril`)
 
 - **Recommended order**: `crop` -> `platesolve` -> `spcc` -> `subsky` / `bgextract` (or GraXpert) -> optional `deconv` -> light/moderate `ght` stretch -> `starnet` star separation -> deeper `ght` & color refinement on starless (`manage_snapshots` at each stage) -> gentle star stretch/reduction via `pm` or `run_siril_python` (`sirilpy` + NumPy) -> `Screen` recombination (`1 - (1 - starless) * (1 - stars)`).
-- **Key difference**: Siril's `StarNet++` works most reliably on lightly/moderately stretched data (or with its built-in pre-stretch option enabled). Use `manage_snapshots` freely so every major branch can be A/B split or blink-compared in Bifrost Studio.
+- **Key difference**: Siril's `StarNet++` works most reliably on lightly/moderately stretched data (or with its built-in pre-stretch option enabled). Use `manage_snapshots` freely so every major branch can be compared via `render_view` and rolled back losslessly.

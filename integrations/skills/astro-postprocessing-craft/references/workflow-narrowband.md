@@ -62,4 +62,4 @@ OSC dual-narrowband introduces **4 specific traps** compared to mono:
 
 ## 5. Siril 1.4+ Narrowband Notes (`bifrost-siril`)
 
-- Use `extract_HaOIII` for OSC dual-narrowband extraction, `subsky`/`bgextract` only when gradients are confirmed, `ght` + `starnet` for starless stretching, and `pm` or `run_siril_python` (`sirilpy` + NumPy) for `Foraxx` / Soft-Light / SNR-weighted `OIII` blends and `CIE L*a*b*` chroma smoothing. Capture `manage_snapshots` before and after palette trials for side-by-side Studio comparison.
+- Use `extract_HaOIII` for OSC dual-narrowband extraction, `subsky`/`bgextract` only when gradients are confirmed, `ght` + `starnet` for starless stretching, and `pm` or `run_siril_python` (`sirilpy` + NumPy) for `Foraxx` / Soft-Light / SNR-weighted `OIII` blends and `CIE L*a*b*` chroma smoothing. Capture `manage_snapshots` before and after palette trials for side-by-side A/B comparison.

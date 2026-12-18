@@ -177,12 +177,16 @@ function toRectTuple(rect: number[] | undefined): [number, number, number, numbe
   return [rect[0]!, rect[1]!, rect[2]!, rect[3]!];
 }
 
-export function registerSirilAnalysisTools(server: McpServer, port: BifrostPort): void {
+export function registerSirilAnalysisTools(
+  server: McpServer,
+  port: BifrostPort,
+  options: { studio?: boolean } = {},
+): void {
+  const studioEnabled = Boolean(options.studio);
   let latestComparison: Record<string, unknown> | null = null;
   let latestMedia: LocalMediaItem[] = [];
-  const saveRoiCapture = registerRoiCaptureResource(server);
 
-  if (typeof server.registerResource === "function") {
+  if (studioEnabled && typeof server.registerResource === "function") {
     server.registerResource(
       "Bifrost Studio",
       STUDIO_RESOURCE_URI,
@@ -331,6 +335,9 @@ export function registerSirilAnalysisTools(server: McpServer, port: BifrostPort)
       }
     },
   );
+
+  if (!studioEnabled) return;
+  const saveRoiCapture = registerRoiCaptureResource(server);
 
   defineTool(
     server,

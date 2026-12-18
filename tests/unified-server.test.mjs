@@ -72,7 +72,28 @@ test("unified Bifrost server exposes ONE Studio and live-switches between PixIns
 
   const piClient = new BifrostClient({ homeDir: piHome, instanceId: 1 });
   const sirilSession = new SirilSessionManager({ homeDir: sirilHome, autoSpawnCli: false });
-  const server = createUnifiedServer(piClient, sirilSession, { defaultEngine: "pixinsight" });
+
+  // 0. Default unified server hides Studio UI/tools and still switches engines via list_instances
+  const defaultServer = createUnifiedServer(piClient, sirilSession, { defaultEngine: "pixinsight" });
+  const [defaultClientTransport, defaultServerTransport] = InMemoryTransport.createLinkedPair();
+  const defaultClient = new Client({ name: "unified-default-test", version: "0.2.0" });
+  await Promise.all([defaultServer.connect(defaultServerTransport), defaultClient.connect(defaultClientTransport)]);
+  t.after(async () => {
+    await defaultClient.close();
+    await defaultServer.close();
+  });
+  const defaultTools = new Set((await defaultClient.listTools()).tools.map((x) => x.name));
+  assert.equal(defaultTools.has("open_studio"), false);
+  assert.equal(defaultTools.has("bifrost_app_render"), false);
+  assert.equal(defaultTools.has("bifrost_app_switch_engine"), false);
+  assert.equal(defaultTools.has("manage_plan"), false);
+  assert.ok(defaultTools.has("run_process"));
+  assert.ok(defaultTools.has("run_siril_command"));
+  const defaultSwitch = await defaultClient.callTool({ name: "list_instances", arguments: { setActiveEngine: "siril" } });
+  assert.equal(defaultSwitch.structuredContent.data.activeEngine, "siril");
+
+  // Opt-in Studio mode still exposes ONE Studio and live-switches between PixInsight and Siril
+  const server = createUnifiedServer(piClient, sirilSession, { defaultEngine: "pixinsight", studio: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "unified-test", version: "0.2.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

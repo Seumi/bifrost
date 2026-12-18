@@ -18,7 +18,7 @@
 | **8. Framing & Crop** | Blind rotation amputating dramatic outer dust/reflection veils; leftover stacking borders or wrong orientation | Clean borders, complete subject cleanly framed | Generous breathing space, strong wide-field context, natural inward-curving leading lines |
 
 ### Advancing Safely from "Safe" to "Standout"
-- **Lock a safe branch before pushing**: Save a lossless checkpoint (`clone_image` / `manage_snapshots`) after stretching, after color grading, and before star reduction; then push 1–2 higher-drama candidates and compare side by side in Bifrost Studio (`open_studio(candidates=[...])`)—**never gamble irreversibly on the sole master**.
+- **Lock a safe branch before pushing**: Save a lossless checkpoint (`clone_image` / `manage_snapshots`) after stretching, after color grading, and before star reduction; then push 1–2 higher-drama candidates and compare side by side via `render_view(viewIds=[...], inline=true)`—**never gamble irreversibly on the sole master**.
 - **Know when to stop**: The instant 1:1 inspection reveals muddiness, grey flatness, worm artifacts, blocky color patches, or plastic smoothing, back off one notch—10% restraint beats sacrificing clarity every time.
 
 ---
