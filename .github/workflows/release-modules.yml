@@ -407,6 +407,7 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           cat > release-notes.md <<'EOF'
@@ -428,10 +429,11 @@ jobs:
           5. Close PixInsight, copy both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into PixInsight's modules directory (`C:\Program Files\PixInsight\bin\`, `/Applications/PixInsight/MacOS/`, or `/opt/PixInsight/bin/`), relaunch PixInsight, register once via **Process → Modules → Install Modules…**, and click **Start** in **Process → All Processes → Bifrost**.
           EOF
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
           else
             gh release create "$TAG" dist/* \
+              --repo "$GH_REPO" \
               --title "Bifrost $TAG" \
               --notes-file release-notes.md
           fi
