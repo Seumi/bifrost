@@ -1,32 +1,103 @@
 # Installation and Activation
 
-## Prerequisites
+Bifrost distributes prebuilt native C++20 PCL modules (`Bifrost-pxm.dll`, `Bifrost-pxm.dylib`, `Bifrost-pxm.so`) via GitHub Releases so users can install them in ~1 minute using PixInsight's official **Local Signing Identity** — without installing a C++ compiler or surrendering core capabilities to official repository restrictions.
 
-- A compiled **and signed** module for the same platform. Signing entry point: `npm run bifrost:sign`; public verification entry point: `npm run bifrost:verify`.
-- Private keys are read only inside the signing process: `PI_SIGN_KEY_FILE` (default `~/.bifrost/signing/key.json`), or in CI via `PI_SIGN_KEY` + `PI_SIGN_DEVELOPER_ID`. Keys must never be committed, printed, or sent through chat.
-- PixInsight must be closed: the installer only checks for running processes and never force-quits PixInsight; unsaved images are left to the user.
+> **Why not an official PixInsight update repository (CPD)?**
+> PixInsight's Certified PixInsight Developer (CPD) program restricts dynamic `script.evaluate` / arbitrary PJSR execution, limits external installers, and retains unilateral remote revocation — rules designed for traditional standalone modules rather than scriptable AI-agent workflows (`ImageSolver`, `AnnotateImage`, `ColorMask`, `AutoDBE`, etc.). Distributing CI-built binaries on **GitHub Releases** and signing with your own **Local Signing Identity** keeps 100% of Bifrost's capabilities transparently under your own license.
 
-## Installation
+---
 
+## Option A: Prebuilt Binary + Local Signing Identity (Recommended)
+
+PixInsight requires every native module binary to carry a colocated `.xsgn` digital signature. As documented in PixInsight's built-in *The PixInsight Code Signing System* (Section 4, **Local Signing Identity**), every licensed PixInsight installation can create a persistent local signing identity bound to its own license to sign local modules and scripts.
+
+### 1. Download and Verify
+
+Download your platform archive from [GitHub Releases](https://github.com/Seumi/bifrost/releases) and extract it:
+
+- **Windows x64**: `bifrost-pixinsight-windows-x64.zip` (`Bifrost-pxm.dll`)
+- **macOS Universal (`arm64` + `x86_64`)**: `bifrost-pixinsight-macos-universal.zip` (`Bifrost-pxm.dylib`)
+- **Linux x64**: `bifrost-pixinsight-linux-x64.tar.gz` (`Bifrost-pxm.so`)
+
+Optionally verify integrity against `SHA256SUMS.txt` included in the archive (and on the Release page).
+
+On **macOS** (once after download), clear the browser quarantine attribute before signing:
+
+```bash
+xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
 ```
+
+> The released `Bifrost-pxm.dylib` already carries an ad-hoc Mach-O code signature required by Apple Silicon `dyld`. Do **not** re-run macOS `codesign` after PixInsight generates `Bifrost-pxm.xsgn`, as altering Mach-O bytes invalidates the `.xsgn` digest.
+
+### 2. Create a Local Signing Identity (One-Time Setup)
+
+1. Open PixInsight.
+2. Go to **Edit → Local Signing Identity…**.
+3. Create and persist your local signing identity (bound to your activated PixInsight license). This is a one-time setup remembered across future PixInsight launches.
+
+### 3. Sign the Downloaded Module in PixInsight
+
+1. In PixInsight, open **Script → Development → CodeSign**.
+2. Choose **Use local signing identity**.
+3. Add the extracted `Bifrost-pxm.<dll|dylib|so>` file and click **Execute**.
+4. Confirm PixInsight writes `Bifrost-pxm.xsgn` in the same folder next to the module binary.
+
+### 4. Copy into PixInsight Modules Directory
+
+Close PixInsight completely, then copy **both** `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into your PixInsight modules directory:
+
+| Platform | Default Modules Directory |
+| --- | --- |
+| Windows | `C:\Program Files\PixInsight\bin\` |
+| macOS | `/Applications/PixInsight/MacOS/` |
+| Linux | `/opt/PixInsight/bin/` |
+
+### 5. Register the Module (First Install Only)
+
+⛔ **Simply placing the files in the modules directory will not cause PixInsight to load them.** On startup, Core loads its registered "installed modules" set; only `--default-modules` scans the directory.
+
+1. Launch PixInsight.
+2. Open **Process → Modules → Install Modules…**.
+3. Browse/Search in the PixInsight modules directory, check `Bifrost-pxm.<ext>`, and click **Install**.
+4. Restart PixInsight (or reopen the Process menu) to see **Process → Utilities → Bifrost** (also under **Process → All Processes → Bifrost**).
+
+### Upgrading
+
+When a new GitHub Release ships:
+1. Click **Stop** in the Bifrost panel and close PixInsight.
+2. Download the new `Bifrost-pxm.<ext>`, re-run **Script → Development → CodeSign** with your existing Local Signing Identity (takes ~10 seconds), and replace both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in the modules directory.
+3. Relaunch PixInsight (no need to re-register).
+
+---
+
+## Option B: Build from Source (Developers / Contributors)
+
+### Prerequisites
+
+- CMake (`>= 3.20`), a C++20 compiler (Xcode CLT on macOS, MSVC 14.44 + Ninja on Windows, GCC/Clang on Linux), and the official PixInsight Class Library (PCL) SDK (`PCLINCDIR` / `PCLLIBDIR` or default `~/pcl-build`).
+- To build a release staging folder (binary + `build-info.json` + `SHA256SUMS.txt` + `INSTALL.txt`, with automatic macOS ad-hoc `codesign`):
+
+```bash
+npm run bifrost:version   # Sync version lock after editing runtime/bifrost/
+npm run bifrost:build     # Build native module (universal arm64 + x86_64 on macOS)
+npm run bifrost:package   # Stage release package under runtime/bifrost/build/release/
+```
+
+- For local developer CLI signing & installation (when you already have an exported local signing key file):
+  - Private keys are read only inside the signing process: `PI_SIGN_KEY_FILE` (default `~/.bifrost/signing/key.json`), or via `PI_SIGN_KEY` + `PI_SIGN_DEVELOPER_ID`. Keys must never be committed, printed, or sent through chat.
+  - PixInsight must be closed before running `npm run bifrost:install`.
+
+```bash
+PI_SIGN_KEY_FILE=/path/to/signing-key.json npm run bifrost:sign
+npm run bifrost:verify
 npm run bifrost:install
 ```
 
-The installer first runs preflight checks in the current process (platform suffix, regular files, signature and public identity, PixInsight closed), then runs a privileged helper via OS authorization. The helper **independently repeats all checks** and additionally verifies the SHA256 passed by the parent process and that the target directory is derived from configuration. Installation uses same-directory staging + backup of old files + per-file rename, restoring the old pair if any step fails; replacing two files does not claim power-loss atomicity.
-
-Installed files: `<PI modules dir>/Bifrost-pxm.<dll|dylib|so>` and `Bifrost-pxm.xsgn`, with ownership and permissions matching the destination directory (POSIX `755`/`644`).
-
-## Activation: Registration Required
-
-⛔ **Simply placing the files in the modules directory will not cause PixInsight to load them.** On startup, Core loads its registered "installed modules" set; only `--default-modules` scans the directory. New modules must be registered:
-
-**Process > Modules > Install Modules…** → Search/Browse to the PI modules directory → check `Bifrost-pxm.<ext>` → **Install**.
-
-The standard distribution alternative is an update repository (installation via the update system registers the module automatically). For manual installation on a development machine, complete the dialog above, then restart PixInsight or reopen the Process menu to see **Process > Utilities > Bifrost**.
+---
 
 ## Starting
 
-Open `Process > Utilities > Bifrost` and click **Start**. The interface shows the version, status, spool path, and processed count.
+Open **Process → Utilities → Bifrost** (or **Process → All Processes → Bifrost**) and click **Start**. The interface shows the version, status, spool path, and processed count.
 
 - Opening the panel does not start the service automatically. Check **Auto-start on PixInsight launch** (off by default, stored in PixInsight settings) if you want Bifrost to start automatically after module load. Neither registration nor query mode creates a `Timer`.
 - **Stop** stops accepting new requests first and releases the instance lock only after the active execution returns.
@@ -34,7 +105,7 @@ Open `Process > Utilities > Bifrost` and click **Start**. The interface shows th
 
 ## Verification
 
-```
+```bash
 npm run bifrost:probe     # Read-only: identity, protocol, operations table, open images
 npm run bifrost:smoke     # End-to-end on a temporary synthetic image: process, history, save/reopen, close
 ```
@@ -44,7 +115,7 @@ npm run bifrost:smoke     # End-to-end on a temporary synthetic image: process, 
 ## Uninstallation and Rollback
 
 1. Click **Stop** in the panel and close PixInsight.
-2. Delete `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` from the modules directory, and remove the registration entry in **Process > Modules > Manage Modules**.
-3. To roll back to the previous version, retrieve the old pair of files from the `backupDir` printed by the installer (owned by `root`, mode `0700`, requiring elevated privileges to read), then re-register using the steps above.
+2. Delete `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` from the modules directory, and remove the registration entry in **Process → Modules → Manage Modules**.
+3. If you used the developer `bifrost:install` helper, previous pairs are preserved in the `backupDir` printed by the installer (`root`, mode `0700`).
 
 The spool directory retains diagnostics and deduplication evidence and can be deleted manually; removing it does not affect module loading.

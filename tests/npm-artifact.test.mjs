@@ -32,9 +32,19 @@ test("npm artifact contains every reachable module without private workspace lin
   assert.ok(shipped.has("package.json"));
   assert.ok(shipped.has("build/index.js"));
   assert.ok(shipped.has("build/ui/studio.html"), "MCP App single-file UI bundle must be shipped in npm package");
-  for (const resource of ["integrations/skills/install.mjs", "integrations/skills/bifrost/SKILL.md",
-    "integrations/skills/bifrost/references/facts.md"])
-    assert.ok(shipped.has(resource), `${resource} is required by the installed skill`);
+  for (const resource of [
+    "integrations/skills/install.mjs",
+    "integrations/skills/bifrost/SKILL.md",
+    "integrations/skills/bifrost/references/facts.md",
+    "integrations/skills/bifrost-siril/SKILL.md",
+    "integrations/skills/astro-postprocessing-craft/SKILL.md",
+    "integrations/skills/astro-postprocessing-craft/references/workflow-broadband.md",
+    "integrations/skills/astro-postprocessing-craft/references/workflow-narrowband.md",
+    "integrations/skills/astro-postprocessing-craft/references/tools-playbook.md",
+    "integrations/skills/astro-postprocessing-craft/references/color-and-aesthetics.md",
+    "integrations/skills/astro-postprocessing-craft/references/quality-and-audit.md",
+  ])
+    assert.ok(shipped.has(resource), `${resource} is required by the bundled skills`);
 
   const seen = new Set();
   const queue = ["build/index.js"];

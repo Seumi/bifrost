@@ -1,0 +1,437 @@
+name: Build & Release PixInsight Modules
+
+on:
+  workflow_dispatch:
+    inputs:
+      pcl_ref:
+        description: "GitLab pixinsight/PCL branch, tag, or commit (default: master / PI 1.9.6)"
+        required: false
+        default: "master"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Windows x64 (Bifrost-pxm.dll)
+    runs-on: windows-2025
+    timeout-minutes: 60
+
+    steps:
+      - name: Configure LF checkouts for deterministic source digest
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Checkout Bifrost
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Setup MSVC 14.44 (VS 2022 17.14 v143) x64 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: "14.44"
+
+      - name: Clone official open-source PixInsight PCL SDK
+        shell: pwsh
+        env:
+          PCL_REF: ${{ inputs.pcl_ref || 'master' }}
+        run: |
+          $pclDir = Join-Path $env:RUNNER_TEMP "pcl-src"
+          $pclOut = Join-Path $env:RUNNER_TEMP "pcl-out"
+          if (Test-Path $pclDir) { Remove-Item -Recurse -Force $pclDir }
+          git init $pclDir
+          git -C $pclDir remote add origin https://gitlab.com/pixinsight/PCL.git
+          git -C $pclDir fetch --depth 1 origin $env:PCL_REF
+          git -C $pclDir checkout --detach FETCH_HEAD
+          $pclSha = (git -C $pclDir rev-parse HEAD).Trim()
+          Write-Host "Checked out PCL commit: $pclSha"
+          "PCL_DIR=$pclDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PCL_SHA=$pclSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PCL_OUT=$pclOut" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Restore cached PCL-pxi.lib
+        id: cache-pcl
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-win64-msvc1444-cmake-${{ env.PCL_SHA }}
+
+      - name: Build PCL-pxi.lib (Release | x64 via CMake + Ninja)
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $cmakeDir = Join-Path $env:RUNNER_TEMP "pcl-cmake-src"
+          $buildDir = Join-Path $env:RUNNER_TEMP "pcl-cmake-build"
+          $libDir = Join-Path $env:PCL_OUT "lib"
+          New-Item -ItemType Directory -Force -Path $cmakeDir, $libDir | Out-Null
+
+          $pclSrcUnix = (Join-Path $env:PCL_DIR "src\pcl") -replace '\\', '/'
+          $pclIncUnix = (Join-Path $env:PCL_DIR "include") -replace '\\', '/'
+          $pcl3rdUnix = (Join-Path $env:PCL_DIR "src\3rdparty") -replace '\\', '/'
+          $libDirUnix = $libDir -replace '\\', '/'
+
+          @"
+          cmake_minimum_required(VERSION 3.20)
+          project(PCL LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          file(GLOB PCL_SOURCES CONFIGURE_DEPENDS "$pclSrcUnix/*.cpp")
+          add_library(PCL-pxi STATIC `${PCL_SOURCES})
+          set_property(TARGET PCL-pxi PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+          set_target_properties(PCL-pxi PROPERTIES
+            OUTPUT_NAME "PCL-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "$libDirUnix")
+          target_include_directories(PCL-pxi PRIVATE "$pclIncUnix" "$pcl3rdUnix")
+          target_compile_definitions(PCL-pxi PRIVATE
+            WIN32 WIN64 _WINDOWS UNICODE
+            __PCL_WINDOWS __PCL_NO_WIN32_MINIMUM_VERSIONS
+            __PCL_AVX2 __PCL_FMA _NDEBUG)
+          target_compile_options(PCL-pxi PRIVATE
+            /O2 /Ob2 /Oi /Ot /Oy /GF /EHa /GS- /fp:fast
+            /arch:AVX2 /Zc:__cplusplus /permissive- /W3)
+          "@ | Set-Content -Encoding utf8 (Join-Path $cmakeDir "CMakeLists.txt")
+
+          cmake -S $cmakeDir -B $buildDir -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure for PCL failed" }
+          cmake --build $buildDir --config Release
+          if ($LASTEXITCODE -ne 0) { throw "Ninja build for PCL-pxi.lib failed" }
+
+      - name: Save compiled PCL-pxi.lib to cache
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-win64-msvc1444-cmake-${{ env.PCL_SHA }}
+
+      - name: Verify, build, and package Bifrost-pxm.dll
+        shell: pwsh
+        run: |
+          $env:PCLINCDIR = Join-Path $env:PCL_DIR "include"
+          $env:PCLLIBDIR = Join-Path $env:PCL_OUT "lib"
+          npm run bifrost:check
+          npm run bifrost:test
+          npm run bifrost:build
+          npm run bifrost:package -- --out release-stage
+
+          $dll = "release-stage\bifrost-pixinsight-windows-x64\Bifrost-pxm.dll"
+          dumpbin /exports $dll | Select-String -Pattern "InstallPixInsightModule|ordinal|summary"
+
+          New-Item -ItemType Directory -Force -Path release-dist | Out-Null
+          Compress-Archive -Path "release-stage\bifrost-pixinsight-windows-x64" `
+            -DestinationPath "release-dist\bifrost-pixinsight-windows-x64.zip" -Force
+
+      - name: Upload Windows release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: bifrost-pixinsight-windows-x64
+          path: release-dist/bifrost-pixinsight-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-macos-universal:
+    name: macOS Universal (Bifrost-pxm.dylib)
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout Bifrost
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies & Ninja
+        run: |
+          npm ci
+          command -v ninja >/dev/null || brew install ninja
+
+      - name: Clone official open-source PixInsight PCL SDK
+        env:
+          PCL_REF: ${{ inputs.pcl_ref || 'master' }}
+        run: |
+          PCL_DIR="$RUNNER_TEMP/pcl-src"
+          PCL_OUT="$RUNNER_TEMP/pcl-out"
+          rm -rf "$PCL_DIR"
+          git init "$PCL_DIR"
+          git -C "$PCL_DIR" remote add origin https://gitlab.com/pixinsight/PCL.git
+          git -C "$PCL_DIR" fetch --depth 1 origin "$PCL_REF"
+          git -C "$PCL_DIR" checkout --detach FETCH_HEAD
+          PCL_SHA=$(git -C "$PCL_DIR" rev-parse HEAD)
+          echo "Checked out PCL commit: $PCL_SHA"
+          echo "PCL_DIR=$PCL_DIR" >> "$GITHUB_ENV"
+          echo "PCL_SHA=$PCL_SHA" >> "$GITHUB_ENV"
+          echo "PCL_OUT=$PCL_OUT" >> "$GITHUB_ENV"
+
+      - name: Restore cached macOS universal libPCL-pxi.a
+        id: cache-pcl
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-macos15-universal-cmake-${{ env.PCL_SHA }}
+
+      - name: Build libPCL-pxi.a (arm64 + x86_64 via CMake + Ninja)
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          CMAKE_DIR="$RUNNER_TEMP/pcl-cmake-src"
+          mkdir -p "$CMAKE_DIR" "$PCL_OUT/lib/arm64" "$PCL_OUT/lib/x64"
+
+          cat > "$CMAKE_DIR/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(PCL LANGUAGES CXX OBJCXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          set(CMAKE_OBJCXX_STANDARD 20)
+          set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+          file(GLOB PCL_CPP CONFIGURE_DEPENDS "${PCL_SRC_DIR}/*.cpp")
+          file(GLOB PCL_MM  CONFIGURE_DEPENDS "${PCL_SRC_DIR}/*.mm")
+          add_library(PCL-pxi STATIC ${PCL_CPP} ${PCL_MM})
+          set_target_properties(PCL-pxi PROPERTIES
+            OUTPUT_NAME "PCL-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "${PCL_LIB_OUT}")
+          target_include_directories(PCL-pxi PRIVATE "${PCL_INC_DIR}" "${PCL_3RD_DIR}")
+          target_compile_definitions(PCL-pxi PRIVATE _REENTRANT __PCL_MACOSX _NDEBUG)
+          target_compile_options(PCL-pxi PRIVATE
+            -fPIC -O3 -ffunction-sections -fdata-sections
+            -ffast-math -ffp-contract=on -fno-finite-math-only
+            -fvisibility=hidden -fvisibility-inlines-hidden
+            -Wno-parentheses -Wno-missing-braces -Wno-extern-c-compat)
+          if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+            target_compile_definitions(PCL-pxi PRIVATE __PCL_AVX2 __PCL_FMA)
+            target_compile_options(PCL-pxi PRIVATE -mavx2 -mfma)
+          endif()
+          EOF
+
+          for pair in "arm64:arm64" "x64:x86_64"; do
+            SLICE="${pair%%:*}"
+            ARCH="${pair##*:}"
+            cmake -S "$CMAKE_DIR" -B "$RUNNER_TEMP/pcl-build-$SLICE" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=14 \
+              -DPCL_SRC_DIR="$PCL_DIR/src/pcl" \
+              -DPCL_INC_DIR="$PCL_DIR/include" \
+              -DPCL_3RD_DIR="$PCL_DIR/src/3rdparty" \
+              -DPCL_LIB_OUT="$PCL_OUT/lib/$SLICE"
+            cmake --build "$RUNNER_TEMP/pcl-build-$SLICE" --config Release
+          done
+
+      - name: Save compiled macOS libPCL-pxi.a to cache
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-macos15-universal-cmake-${{ env.PCL_SHA }}
+
+      - name: Verify, build, ad-hoc sign, and package Bifrost-pxm.dylib
+        run: |
+          set -euo pipefail
+          export PCLINCDIR="$PCL_DIR/include"
+          export PCLLIBDIR="$PCL_OUT/lib"
+          npm run bifrost:check
+          npm run bifrost:test
+          npm run bifrost:build
+          npm run bifrost:package -- --out release-stage
+
+          DYLIB="release-stage/bifrost-pixinsight-macos-universal/Bifrost-pxm.dylib"
+          lipo -info "$DYLIB"
+          codesign --verify --verbose "$DYLIB"
+          nm -gU "$DYLIB" | grep InstallPixInsightModule
+
+          mkdir -p release-dist
+          ditto -c -k --sequesterRsrc --keepParent \
+            "release-stage/bifrost-pixinsight-macos-universal" \
+            "release-dist/bifrost-pixinsight-macos-universal.zip"
+
+      - name: Upload macOS release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: bifrost-pixinsight-macos-universal
+          path: release-dist/bifrost-pixinsight-macos-universal.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux-x64:
+    name: Linux x64 (Bifrost-pxm.so)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout Bifrost
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install npm dependencies & Ninja
+        run: |
+          npm ci
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+
+      - name: Clone official open-source PixInsight PCL SDK
+        env:
+          PCL_REF: ${{ inputs.pcl_ref || 'master' }}
+        run: |
+          PCL_DIR="$RUNNER_TEMP/pcl-src"
+          PCL_OUT="$RUNNER_TEMP/pcl-out"
+          rm -rf "$PCL_DIR"
+          git init "$PCL_DIR"
+          git -C "$PCL_DIR" remote add origin https://gitlab.com/pixinsight/PCL.git
+          git -C "$PCL_DIR" fetch --depth 1 origin "$PCL_REF"
+          git -C "$PCL_DIR" checkout --detach FETCH_HEAD
+          PCL_SHA=$(git -C "$PCL_DIR" rev-parse HEAD)
+          echo "Checked out PCL commit: $PCL_SHA"
+          echo "PCL_DIR=$PCL_DIR" >> "$GITHUB_ENV"
+          echo "PCL_SHA=$PCL_SHA" >> "$GITHUB_ENV"
+          echo "PCL_OUT=$PCL_OUT" >> "$GITHUB_ENV"
+
+      - name: Restore cached Linux libPCL-pxi.a
+        id: cache-pcl
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-linux-x64-cmake-${{ env.PCL_SHA }}
+
+      - name: Build libPCL-pxi.a (Linux x64 via CMake + Ninja)
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          CMAKE_DIR="$RUNNER_TEMP/pcl-cmake-src"
+          mkdir -p "$CMAKE_DIR" "$PCL_OUT/lib"
+
+          cat > "$CMAKE_DIR/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(PCL LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          file(GLOB PCL_CPP CONFIGURE_DEPENDS "${PCL_SRC_DIR}/*.cpp")
+          add_library(PCL-pxi STATIC ${PCL_CPP})
+          set_target_properties(PCL-pxi PROPERTIES
+            OUTPUT_NAME "PCL-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "${PCL_LIB_OUT}")
+          target_include_directories(PCL-pxi PRIVATE "${PCL_INC_DIR}" "${PCL_3RD_DIR}")
+          target_compile_definitions(PCL-pxi PRIVATE
+            _REENTRANT __PCL_LINUX __PCL_AVX2 __PCL_FMA _NDEBUG)
+          target_compile_options(PCL-pxi PRIVATE
+            -m64 -fPIC -mavx2 -mfma -minline-all-stringops -O3
+            -ffunction-sections -fdata-sections -ffast-math
+            -fvisibility=hidden -fvisibility-inlines-hidden
+            -fnon-call-exceptions -Wno-parentheses)
+          EOF
+
+          cmake -S "$CMAKE_DIR" -B "$RUNNER_TEMP/pcl-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPCL_SRC_DIR="$PCL_DIR/src/pcl" \
+            -DPCL_INC_DIR="$PCL_DIR/include" \
+            -DPCL_3RD_DIR="$PCL_DIR/src/3rdparty" \
+            -DPCL_LIB_OUT="$PCL_OUT/lib"
+          cmake --build "$RUNNER_TEMP/pcl-build" --config Release
+
+      - name: Save compiled Linux libPCL-pxi.a to cache
+        if: steps.cache-pcl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PCL_OUT }}
+          key: pcl-linux-x64-cmake-${{ env.PCL_SHA }}
+
+      - name: Verify, build, and package Bifrost-pxm.so
+        run: |
+          set -euo pipefail
+          export PCLINCDIR="$PCL_DIR/include"
+          export PCLLIBDIR="$PCL_OUT/lib"
+          npm run bifrost:check
+          npm run bifrost:test
+          npm run bifrost:build
+          npm run bifrost:package -- --out release-stage
+
+          SO="release-stage/bifrost-pixinsight-linux-x64/Bifrost-pxm.so"
+          nm -D --defined-only "$SO" | grep InstallPixInsightModule
+
+          mkdir -p release-dist
+          tar -czf "release-dist/bifrost-pixinsight-linux-x64.tar.gz" \
+            -C release-stage bifrost-pixinsight-linux-x64
+
+      - name: Upload Linux release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: bifrost-pixinsight-linux-x64
+          path: release-dist/bifrost-pixinsight-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows-x64, build-macos-universal, build-linux-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built platform archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum bifrost-pixinsight-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## Bifrost PixInsight Prebuilt Modules
+
+          Prebuilt native C++20 PCL modules for **Windows x64**, **macOS Universal (`arm64` + `x86_64`)**, and **Linux x64** (compatible with PixInsight 1.9.4+ / tested on 1.9.6).
+
+          ### Quick Install (~1 minute, no compiler required)
+
+          PixInsight requires every native module to carry a colocated `.xsgn` signature. Bifrost distributes prebuilt unsigned modules on GitHub Releases so you keep **100% full capabilities** (including `run_script` / `#include` PJSR preprocessing) and sign locally with PixInsight's official **Local Signing Identity** (bound to your own PixInsight license):
+
+          1. Download and extract your platform archive below (`INSTALL.txt` is included inside).
+          2. *(macOS only, once)* Strip Gatekeeper quarantine:
+             ```bash
+             xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
+             ```
+          3. In PixInsight, create your **Local Signing Identity** once via **Edit → Local Signing Identity…**.
+          4. Open **Script → Development → CodeSign**, choose **Use local signing identity**, select `Bifrost-pxm.<dll|dylib|so>`, and click **Execute** to generate `Bifrost-pxm.xsgn`.
+          5. Close PixInsight, copy both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into PixInsight's modules directory (`C:\Program Files\PixInsight\bin\`, `/Applications/PixInsight/MacOS/`, or `/opt/PixInsight/bin/`), relaunch PixInsight, register once via **Process → Modules → Install Modules…**, and click **Start** in **Process → All Processes → Bifrost**.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "Bifrost $TAG" \
+              --notes-file release-notes.md
+          fi

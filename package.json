@@ -21,6 +21,7 @@
     "runtime/siril",
     "runtime/bifrost/assets/bifrost-icon.svg",
     "README.md",
+    "README.zh-CN.md",
     "LICENSE"
   ],
   "author": "Seumi",
@@ -47,6 +48,7 @@
     "bifrost:bundle": "node tooling/bifrost/bundle.mjs",
     "bifrost:test": "node tooling/bifrost/test.mjs",
     "bifrost:build": "node tooling/bifrost/build.mjs",
+    "bifrost:package": "node tooling/bifrost/package-release.mjs",
     "bifrost:sign": "node tooling/bifrost/sign.mjs",
     "bifrost:verify": "node tooling/bifrost/sign.mjs --verify",
     "bifrost:install": "node tooling/bifrost/install.mjs",

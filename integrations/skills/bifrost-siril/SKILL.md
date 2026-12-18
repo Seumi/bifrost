@@ -28,3 +28,4 @@ Bifrost Siril connects seamlessly to **Siril 1.4+** in two modes using one unifi
 
 4. **Visual Verification & Star Audit**:
    - After every major step (background extraction, SPCC, GHT stretch, deconvolution, star recombination), call `measure_image` (`psf` includes 5-zone sensor tilt + full 32-bit Star Post-Processing Artifact Audit for dark rings, clipped/bleached cores, chromatic fringes, chroma blotches, and non-Planckian stars) and update `open_studio` with `viewId` and `compareViewId` pointing at the before snapshot.
+   - Pair with the companion **`astro-postprocessing-craft`** skill (installed alongside `bifrost-siril` via `npm run skill:install`) for deep-sky processing principles, broadband/narrowband strategies, color aesthetics, and the 7-dimension pre-release audit.

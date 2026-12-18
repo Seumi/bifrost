@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const roots = ["README.md", "AGENTS.md", "docs", "knowledge/facts.md",
+const roots = ["README.md", "README.zh-CN.md", "AGENTS.md", "docs", "knowledge/facts.md",
   "integrations/skills", "runtime/bifrost/AGENTS.md",
   "tooling/AGENTS.md"];
 

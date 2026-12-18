@@ -85,21 +85,30 @@ try {
   }
 
   // Run the shipped npm script, not the checkout's installer. It must carry
-  // both the skill and its facts into a client root without an MCP config file.
+  // all three bundled skills (bifrost, bifrost-siril, astro-postprocessing-craft)
+  // and their references into a client root without an MCP config file.
   const skillsRoot = path.join(temp, "skills");
   runNpm(["run", "skill:install", "--", "--dir", skillsRoot], installedPackage);
   runNpm(["run", "skill:verify", "--", "--dir", skillsRoot], installedPackage);
-  const installedFacts = path.join(skillsRoot, "bifrost", "references", "facts.md");
-  const bundledFacts = path.join(installedPackage, "integrations", "skills", "bifrost", "references", "facts.md");
-  const [copied, bundled] = await Promise.all([fs.readFile(installedFacts), fs.readFile(bundledFacts)]);
-  if (!copied.equals(bundled)) throw new Error("Installed skill facts do not match the package");
-  const reference = path.join("references", "process-v2.md");
-  const [installedWorkflow, bundledWorkflow] = await Promise.all([
-    fs.readFile(path.join(skillsRoot, "bifrost", reference)),
-    fs.readFile(path.join(installedPackage, "integrations", "skills", "bifrost", reference)),
-  ]);
-  if (!installedWorkflow.equals(bundledWorkflow)) throw new Error("Installed workflow reference does not match the package");
-  console.log("Installed skill, bundled facts and process-v2 reference OK");
+  const expectedFiles = [
+    path.join("bifrost", "SKILL.md"),
+    path.join("bifrost", "references", "facts.md"),
+    path.join("bifrost-siril", "SKILL.md"),
+    path.join("astro-postprocessing-craft", "SKILL.md"),
+    path.join("astro-postprocessing-craft", "references", "workflow-broadband.md"),
+    path.join("astro-postprocessing-craft", "references", "workflow-narrowband.md"),
+    path.join("astro-postprocessing-craft", "references", "tools-playbook.md"),
+    path.join("astro-postprocessing-craft", "references", "color-and-aesthetics.md"),
+    path.join("astro-postprocessing-craft", "references", "quality-and-audit.md"),
+  ];
+  for (const rel of expectedFiles) {
+    const [copied, bundled] = await Promise.all([
+      fs.readFile(path.join(skillsRoot, rel)),
+      fs.readFile(path.join(installedPackage, "integrations", "skills", rel)),
+    ]);
+    if (!copied.equals(bundled)) throw new Error(`Installed skill file does not match package: ${rel}`);
+  }
+  console.log("Installed 3 bundled skills (bifrost, bifrost-siril, astro-postprocessing-craft) OK");
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

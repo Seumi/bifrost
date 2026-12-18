@@ -30,7 +30,7 @@ description: "Drive PixInsight via Bifrost MCP tools: inspect open images, take 
    - Use `manage_previews` for local 1:1 parameter trials (after creating a preview, target `viewId: "Window->Preview01"`), `manage_metadata` to copy metadata/WCS, and `save_image` directly for finished exports (passing `bitDepth`/`iccProfile`/`maxEdge`/`quality` automatically exports via a non-destructive clone).
 4. **Re-measure after changes**: statistics identical to before execution may indicate a no-op; check `effects.created/closed/changed` first.
 5. **Inspect and compare visually with `render_view`**: output is **JPEG only**. Pass `viewId` for a single-image preview or `viewIds` (2–4 views) to generate a pure PI-native titled side-by-side comparison sheet; prefer `inline:true` to automatically clean up temporary files.
-6. Windows and checkpoints: `clone_image`, `set_mask`, `manage_windows` (batch-close `closeIds`, iconize `iconizeIds`, show `showIds`, and update desktop GUI STF `stfIds` in one call), and `workspace_checkpoint({action:"save"|"restore", dir})` for resuming work across days/sessions.
+6. Windows and checkpoints: `clone_image`, `set_mask`, `manage_windows` (non-blocking batch-close `closeIds` or `closeAllExcept`, iconize `iconizeIds`, show `showIds`, and update desktop GUI STF `stfIds` in one call), and `workspace_checkpoint({action:"save"|"restore", dir})` for resuming work across days/sessions.
 7. Collaborative processing plan & visual selection (`manage_plan` & `open_studio`):
    - For multi-step sessions, record your overall strategy and phased steps via `manage_plan({action:"set", ...})`, update step statuses (`upsert_step`) as you progress, and read/respond to user review comments (`add_comment`, `resolve_comment`) shown live in Bifrost Studio's Plan tab.
    - Whenever you produce 2–6 candidate branches or parameter trials for the user to inspect and choose from, call `open_studio({comparisonTitle, comparisonPrompt, stf, rect?, candidates:[{viewId, label, summary, badge?}, ...]})` to push an interactive comparison & selection gallery straight into Bifrost Studio (updates the open side pane directly so the user can view side-by-side, 1:1 inspect, Split/Blink A↔B, pick a winner, and send their decision + tweak notes back to you).
@@ -49,10 +49,8 @@ There are **21** model-visible default tools (plus 1 app-only Studio renderer `b
 
 ## On-Demand Reference Material
 
-- [facts.md](references/facts.md): read relevant tool facts before non-trivial tasks.
-- [process-v2.md](references/process-v2.md): read when the task adopts the full `process-v2` workflow, including the linear stage,
-  native-scale candidate comparisons, acceptance, and delivery. It depends on recipes, the profiler, and class data in the source repository; four candidates,
-  unattended mode, and similar settings are presets of that workflow—select them according to the user's task, not for every processing request.
+- [facts.md](references/facts.md): read relevant verified PixInsight tool facts before non-trivial tasks.
+- Pair with the companion **`astro-postprocessing-craft`** skill (installed alongside `bifrost` via `npm run skill:install`) for deep-sky post-processing craft, broadband/narrowband workflows, color aesthetics, and the 7-dimension pre-release audit.
 
 ### Verified Facts
 
@@ -62,6 +60,7 @@ without depending on an MCP config file or a maintainer's local source checkout 
 
 Frequent traps (subject to updates; `facts.md` is authoritative):
 
+- ⛔ Never call `window.close()` in `run_script` PJSR—even saved, unmodified images with processing history trigger a blocking modal dialog ("Unsaved process instances will be permanently lost") that deadlocks PixInsight and Bifrost. Always use `manage_windows` (`closeIds` or `closeAllExcept`) or `window.forceClose()`.
 - ⛔ `window.purge()` clears **all image properties** (including `PCL:AstrometricSolution:*`): purging after plate solving
   leaves no WCS on disk when saved. `hasAstrometricSolution=true` in memory is not sufficient—you must **reopen the saved file** to verify;
   recover via `dstWindow.copyAstrometricSolution(srcWindow)` or re-solve.
@@ -78,7 +77,7 @@ Frequent traps (subject to updates; `facts.md` is authoritative):
 
 - MCP exposes generic `run_process` and arbitrary PJSR `run_script` in full; this Skill adds no
   whitelist, human-confirmation gate, or workflow interception. Clearly state the effects of overwriting, deleting, or global execution.
-- `close_image` does not discard unsaved changes by default; it force-closes only with explicit `discardUnsavedChanges:true`.
+- `manage_windows` never opens a blocking close confirmation dialog: `discardUnsavedChanges:true` (default) force-closes target windows (`closeIds` or `closeAllExcept`); `discardUnsavedChanges:false` skips windows with unsaved edits (`skippedUnsaved`) and force-closes saved unmodified windows cleanly.
   Temporary windows used for rendering or measurement are cleaned up by the execution code.
 - Modal dialogs block the PixInsight root thread. If a request times out after being published, its outcome is indeterminate rather than canceled;
   resolve the dialog and inspect live state before retrying—do not retry blindly.
