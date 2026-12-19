@@ -1,19 +1,74 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- Incoming white starlight beam (dark outer halo keeps it crisp on light menus too) -->
-  <line x1="6" y1="74" x2="46" y2="62" stroke="#334155" stroke-width="8" stroke-linecap="round"/>
-  <line x1="6" y1="74" x2="46" y2="62" stroke="#F8FAFC" stroke-width="4.6" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bf-beam" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="40%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="bf-prism-l" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="48%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="bf-prism-r" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64748B"/>
+      <stop offset="45%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="bf-rim" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="bf-inner" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.50"/>
+      <stop offset="60%" stop-color="#F8FAFC" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#F1F5F9" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="bf-ha" x1="0" y1="0.5" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#E54D5A"/>
+      <stop offset="100%" stop-color="#C83242"/>
+    </linearGradient>
+    <linearGradient id="bf-sii" x1="0" y1="0.5" x2="1" y2="0.3">
+      <stop offset="0%" stop-color="#F2B94B"/>
+      <stop offset="100%" stop-color="#DC8E1E"/>
+    </linearGradient>
+    <linearGradient id="bf-oiii" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" stop-color="#3BB9A6"/>
+      <stop offset="100%" stop-color="#1F8E80"/>
+    </linearGradient>
+    <linearGradient id="bf-blue" x1="0" y1="0.4" x2="1" y2="0.7">
+      <stop offset="0%" stop-color="#4A90E2"/>
+      <stop offset="100%" stop-color="#2A66BD"/>
+    </linearGradient>
+    <clipPath id="bf-prism-clip">
+      <polygon points="62,18 25,103 99,103"/>
+    </clipPath>
+  </defs>
 
-  <!-- Refracted flat astronomical spectrum rays -->
-  <polygon points="73,53 122,40 122,50 76,58" fill="#E05D5D"/>
-  <polygon points="76,58 122,52 122,62 79,63" fill="#EAB34B"/>
-  <polygon points="79,63 122,64 122,74 82,68" fill="#46B89A"/>
-  <polygon points="82,68 122,76 122,86 85,73" fill="#469CE0"/>
+  <!-- Minimal astronomical star accents -->
+  <path d="M 28,28 L 29.4,32.6 L 34,34 L 29.4,35.4 L 28,40 L 26.6,35.4 L 22,34 L 26.6,32.6 Z" fill="#EAB34B"/>
+  <circle cx="102" cy="24" r="1.9" fill="#94A3B8"/>
 
-  <!-- Optical glass prism triangle (dual rim for dark + light contrast) -->
-  <polygon points="62,20 26,100 98,100" fill="#182234" stroke="#334155" stroke-width="7.5" stroke-linejoin="round"/>
-  <polygon points="62,20 26,100 98,100" fill="#182234" fill-opacity="0.92" stroke="#E2E8F0" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Incoming starlight beam (neutral outer halo keeps it crisp on light backgrounds) -->
+  <line x1="6" y1="77" x2="46.68" y2="61.54" stroke="#1E293B" stroke-opacity="0.72" stroke-width="7.2" stroke-linecap="round"/>
+  <line x1="6" y1="77" x2="46.68" y2="61.54" stroke="url(#bf-beam)" stroke-width="3.8" stroke-linecap="round"/>
 
-  <!-- Subtle internal dispersion wedge -->
-  <polygon points="45,62 74,55 84,71 44,66" fill="#F8FAFC" fill-opacity="0.28"/>
+  <!-- Sweeping optical astronomical dispersion fan (exact alignment with prism right face) -->
+  <path d="M 72.93,51.00 L 75.93,50.00 C 95.70,41.78 109.82,37.58 123.00,34.00 L 123.50,44.00 C 110.94,46.82 97.47,50.08 78.63,56.20 L 75.63,55.20 Z" fill="url(#bf-ha)"/>
+  <path d="M 76.06,58.20 L 79.06,57.20 C 97.94,52.12 111.42,49.38 124.00,47.00 L 124.00,57.00 C 112.17,58.55 99.50,60.31 81.76,63.40 L 78.76,62.40 Z" fill="url(#bf-sii)"/>
+  <path d="M 79.20,65.40 L 82.20,64.40 C 99.75,62.77 112.30,61.83 124.00,61.00 L 123.20,71.00 C 112.48,71.07 100.98,71.07 84.90,70.60 L 81.90,69.60 Z" fill="url(#bf-oiii)"/>
+  <path d="M 82.33,72.60 L 85.33,71.60 C 100.82,74.05 111.88,75.13 122.20,76.00 L 120.20,86.00 C 111.22,84.48 101.59,82.56 88.12,78.00 L 85.12,77.00 Z" fill="url(#bf-blue)"/>
+
+  <!-- 3D faceted smoked-quartz optical glass prism -->
+  <polygon points="62,18 25,103 99,103" fill="#0F172A" stroke="#1E293B" stroke-width="6.8" stroke-linejoin="round"/>
+  <g clip-path="url(#bf-prism-clip)">
+    <polygon points="62,18 25,103 62,103" fill="url(#bf-prism-l)"/>
+    <polygon points="62,18 62,103 99,103" fill="url(#bf-prism-r)"/>
+    <!-- Internal optical refraction wedge: exact intersection on both left & right glass faces -->
+    <polygon points="42.24,61.10 76.93,50.00 89.12,78.00 40.41,65.30" fill="url(#bf-inner)"/>
+    <line x1="62" y1="18" x2="62" y2="103" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5"/>
+  </g>
+  <polygon points="62,18 25,103 99,103" fill="none" stroke="url(#bf-rim)" stroke-width="3.0" stroke-linejoin="round"/>
 </svg>
