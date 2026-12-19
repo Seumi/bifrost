@@ -1,6 +1,6 @@
 {
   "name": "bifrost-pixinsight",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Bifrost PixInsight — Native PixInsight runtime, bifrost/2 UDS/Named Pipe IPC client, and AI-native MCP server",
   "type": "module",
   "workspaces": [
