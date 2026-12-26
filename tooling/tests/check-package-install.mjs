@@ -34,7 +34,7 @@ function runNpm(args, cwd) {
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), "sothis-install-check-"));
 try {
   const parsedPack = JSON.parse(runNpm(["pack", "--json", "--pack-destination", temp], repo));
-  const artifact = Array.isArray(parsedPack) ? parsedPack[0] : parsedPack;
+  const artifact = Array.isArray(parsedPack) ? parsedPack[0] : (parsedPack.filename ? parsedPack : Object.values(parsedPack)[0]);
   const tgz = path.join(temp, artifact.filename);
   const installDir = path.join(temp, "isolated");
   runNpm(["install", ...(offline ? ["--offline"] : []), "--ignore-scripts", "--no-audit", "--no-fund",

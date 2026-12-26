@@ -28,7 +28,8 @@ test("npm artifact contains every reachable module without private workspace lin
   });
   assert.equal(packed.status, 0, packed.stderr || packed.error?.message);
   const parsedPack = JSON.parse(packed.stdout);
-  const { files } = Array.isArray(parsedPack) ? parsedPack[0] : parsedPack;
+  const packEntry = Array.isArray(parsedPack) ? parsedPack[0] : (parsedPack.files ? parsedPack : Object.values(parsedPack)[0]);
+  const { files } = packEntry;
   const shipped = new Set(files.map((file) => file.path));
   assert.ok(shipped.has("package.json"));
   assert.ok(shipped.has("build/index.js"));
