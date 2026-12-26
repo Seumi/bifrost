@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-**Bifrost**（`bifrost-pixinsight`）是一个同时支持 **PixInsight 1.9.2+**、**Siril 1.4+** 与 **Seti Astro Suite Pro 2.0+（SASpro）** 的三引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
+**Bifrost**（`bifrost-astro`）是一个同时支持 **PixInsight 1.9.2+**、**Siril 1.4+** 与 **Seti Astro Suite Pro 2.0+（SASpro）** 的三引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
 
 它可将 **PixInsight**（独立 C++20 PCL 原生模块 `Bifrost-pxm` + 嵌入式纯 ES5 兼容 PJSR 引擎，同时覆盖 1.9.2–1.9.3 SpiderMonkey 与 1.9.4+ V8）、**Siril**（免编译 `sirilpy` 实时 GUI 桥接或自动拉起的无头 `siril-cli` 工作进程）与 **Seti Astro Suite Pro**（零点击 `--run-script` PyQt6 实时 GUI 桥接 + 无头 CLI `process`/`cc`/`solve`/`quickstack`/`stack`）直接连接到 **Antigravity**、**Claude Code / Desktop**、**Cursor**、**Codex** 等 AI Agent。
 
@@ -22,13 +22,15 @@
 1. **探测本机环境**：
    - 检查操作系统（`darwin` / `win32` / `linux`）与 Node.js（`node -v`，需 `>= 20`，CI 基于 Node 22+ 验证）。
    - 检测 PixInsight（`C:\Program Files\PixInsight`、`/Applications/PixInsight` 或 `/opt/PixInsight`）、Siril 1.4+（`PATH` 或默认安装目录中的 `siril-cli`）与 Seti Astro Suite Pro 2.0+（`/Applications/SetiAstroSuitePro.app`、`SetiAstroSuitePro.exe` 或 `setiastrosuitepro`）。
-2. **克隆仓库并构建 MCP 服务**：
-   ```bash
-   git clone https://github.com/Seumi/bifrost.git
-   cd bifrost
-   npm ci && npm run build
-   ```
-   产出四个 MCP 入口：`build/unified-index.js`（三引擎统一入口）、`build/index.js`（仅 PixInsight）、`build/siril-index.js`（仅 Siril）、`build/saspro-index.js`（仅 Seti Astro Suite Pro）。
+2. **通过 npm 安装（推荐，零克隆零编译）或从源码构建**：
+   - **npm / `npx`（最快，尤其适合 Siril / SASpro 与 PixInsight 预编译包用户）**：直接在 MCP 客户端配置 `npx -y bifrost-astro`（或全局安装 `npm i -g bifrost-astro`）。
+   - **从源码构建（开发者或需要本地编译 C++ 模块）**：
+     ```bash
+     git clone https://github.com/Seumi/bifrost.git
+     cd bifrost
+     npm ci && npm run build
+     ```
+     产出四个 MCP 入口：`build/unified-index.js`（三引擎统一入口）、`build/index.js`（仅 PixInsight）、`build/siril-index.js`（仅 Siril）、`build/saspro-index.js`（仅 Seti Astro Suite Pro）。
 3. **如已安装 PixInsight**：
    - 先识别本机 PixInsight 版本（`1.9.6+` 对应 `pi-1.9.6`，`1.9.4–1.9.5` 对应 `pi-1.9.4-1.9.5`，`1.9.2–1.9.3` 对应 `pi-1.9.2-1.9.3`），从 `https://github.com/Seumi/bifrost/releases/latest` 下载匹配版本轨道与平台的预编译包（`bifrost-pixinsight-<轨道>-windows-x64.zip`、`macos-universal.zip` / `1.9.2–1.9.3` 用 `macos-x64.zip`，或 `linux-x64.tar.gz`），并按 `SHA256SUMS.txt` 校验。*（如尚无对应 Release 资产，则按 [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) 方式 B 从源码构建。）*
    - **仅 macOS**：在签名之前先移除隔离属性：`xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`。
@@ -44,7 +46,7 @@
 5. **如已安装 Seti Astro Suite Pro 2.0+**：
    - **完全零配置开箱即用**：只要 SASpro 处于打开状态，首次工具调用即自动通过 `SetiAstroSuitePro --run-script` 挂载实时 GUI 桥接；即使未打开 GUI 也可直接调用 `run_saspro_cli` 执行无头处理。*（可选：`npm run saspro:install` 添加 Scripts 菜单入口。）*
 6. **注册 MCP 服务与 Skills**：
-   - 在宿主 MCP 配置中添加 `"bifrost"`（`command: "node"`，`args: ["<仓库绝对路径>/build/unified-index.js"]`，`env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`；仅用单引擎可改为 `build/index.js`、`build/siril-index.js` 或 `build/saspro-index.js`）。
+   - 在宿主 MCP 配置中添加 `"bifrost"`（推荐 `command: "npx"`，`args: ["-y", "bifrost-astro"]`，`env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`；或使用本地源码构建路径 `command: "node"`，`args: ["<仓库绝对路径>/build/unified-index.js"]`）。
    - 一键安装全部 4 个内置 Skills（`bifrost`、`bifrost-siril`、`bifrost-saspro`、`astro-postprocessing-craft`）：`npm run skill:install -- --dir ~/.agents/skills`（可用 `npm run skill:verify -- --dir ~/.agents/skills` 校验，或传 `--skill <名称>` 按需安装子集）。
 7. **Agent 执行红线**：
    - **严禁**在生成 `Bifrost-pxm.xsgn` 后再次运行 macOS `codesign` 或修改二进制字节（会破坏签名摘要）。
@@ -77,8 +79,8 @@
   - **多文档窗口、蒙版、32-bit 快照与并排对比板**：支持文档克隆、亮度蒙版绑定/反转、无阻塞批量关闭与实时自动拉伸同步、无损 32-bit 虚拟快照、`astropy.wcs` 精确天体测量，以及 2–4 视图带标题并排对比板（`render_view(viewIds=[...])`）。
 - **原生内联渲染与多图并排对比**：
   - 零弹窗原生 JPEG 渲染与带标题 2–4 图并排对比板（`render_view(viewIds=[...], inline=true)`，PixInsight 与 SASpro 均支持），支持共享裁切 `rect`、一致 STF 并自动清理临时文件。
-- **四种灵活的 MCP 服务入口**：
-  - **`bifrost`**（`build/unified-index.js`）：统一三引擎服务器，自动探测并在 PixInsight、Siril 与 Seti Astro Suite Pro 间无缝切换。
+- **四种灵活的 MCP 服务入口**（`npm i -g bifrost-astro` 或 `npx -y bifrost-astro`）：
+  - **`bifrost-astro` / `bifrost`**（`build/unified-index.js`）：统一三引擎服务器，自动探测并在 PixInsight、Siril 与 Seti Astro Suite Pro 间无缝切换。
   - **`bifrost-pixinsight`**（`build/index.js`）：纯 PixInsight 专用 MCP 服务器。
   - **`bifrost-siril`**（`build/siril-index.js`）：纯 Siril 1.4+ 专用 MCP 服务器（无需安装 PixInsight）。
   - **`bifrost-saspro`**（`build/saspro-index.js`）：纯 Seti Astro Suite Pro 2.0+ 专用 MCP 服务器（无需安装 PixInsight）。
@@ -173,23 +175,23 @@ runtime/saspro      (完全独立的 MIT Python PyQt6 桥接)
 
 ### 2. 配置 MCP 客户端
 
-本地构建（`npm install && npm run build`）或发布到 npm 后通过 `npx` 运行，按需选择最适合你的入口：
+推荐直接通过 npm 的 **`npx -y bifrost-astro`** 零安装运行（或 `npm i -g bifrost-astro` 全局安装），也支持本地源码构建（`npm install && npm run build`）：
 
-| 入口模式 | 本地构建路径 | `npx` 命令名 | 适用场景 |
+| 入口模式 | `npx` 命令 | 本地构建路径 | 适用场景 |
 | --- | --- | --- | --- |
-| **统一三引擎（PixInsight + Siril + SASpro）** | `build/unified-index.js` | `bifrost` | 单一三引擎服务，自动识别并在 PixInsight、Siril 与 SASpro 间无缝切换 |
-| **仅 PixInsight** | `build/index.js` | `bifrost-pixinsight` | 专注 PixInsight 的 MCP 工具面 |
-| **仅 Siril 1.4+** | `build/siril-index.js` | `bifrost-siril` | 专注 Siril 的免费跨平台 MCP 工具面（无需安装 PixInsight） |
-| **仅 Seti Astro Suite Pro 2.0+** | `build/saspro-index.js` | `bifrost-saspro` | 专注 SASpro 的跨平台 MCP 工具面（无需安装 PixInsight） |
+| **统一三引擎（PixInsight + Siril + SASpro）** | `npx -y bifrost-astro` | `build/unified-index.js` | 单一三引擎服务，自动识别并在 PixInsight、Siril 与 SASpro 间无缝切换 |
+| **仅 PixInsight** | `npx -y -p bifrost-astro bifrost-pixinsight` | `build/index.js` | 专注 PixInsight 的 MCP 工具面 |
+| **仅 Siril 1.4+** | `npx -y -p bifrost-astro bifrost-siril` | `build/siril-index.js` | 专注 Siril 的免费跨平台 MCP 工具面（无需安装 PixInsight） |
+| **仅 Seti Astro Suite Pro 2.0+** | `npx -y -p bifrost-astro bifrost-saspro` | `build/saspro-index.js` | 专注 SASpro 的跨平台 MCP 工具面（无需安装 PixInsight） |
 
-MCP 客户端配置示例（Antigravity、Claude Desktop / Code、Cursor、Codex 等）：
+MCP 客户端配置示例（**`npx` 零克隆方式**，适用于 Antigravity、Claude Desktop / Code、Cursor、Codex 等）：
 
 ```json
 {
   "mcpServers": {
     "bifrost": {
-      "command": "node",
-      "args": ["/absolute/path/to/bifrost/build/unified-index.js"],
+      "command": "npx",
+      "args": ["-y", "bifrost-astro"],
       "env": {
         "BIFROST_MCP_OPTIONAL_TOOLS": "all"
       }
@@ -198,14 +200,14 @@ MCP 客户端配置示例（Antigravity、Claude Desktop / Code、Cursor、Codex
 }
 ```
 
-也可以将路径替换为 `build/index.js`（仅 PixInsight）、`build/siril-index.js`（仅 Siril）或 `build/saspro-index.js`（仅 SASpro），或使用 `npx`：
+或直接指向本地构建产物（`build/unified-index.js`、`build/index.js`、`build/siril-index.js` 或 `build/saspro-index.js`）：
 
 ```json
 {
   "mcpServers": {
     "bifrost": {
-      "command": "npx",
-      "args": ["-y", "-p", "bifrost-pixinsight", "bifrost"],
+      "command": "node",
+      "args": ["/absolute/path/to/bifrost/build/unified-index.js"],
       "env": {
         "BIFROST_MCP_OPTIONAL_TOOLS": "all"
       }
@@ -244,7 +246,7 @@ npm run skill:verify -- --dir ~/.agents/skills
    git pull --ff-only
    npm ci && npm run build
    ```
-   *（若用户通过 `npx` 启动，则提醒重启 MCP 客户端以拉取最新 npm 版本。）*
+   *（若通过 npm 安装：执行 `npm update -g bifrost-astro` 或使用 `npx -y bifrost-astro@latest`，重启 MCP 客户端即可拉取最新版。）*
 2. **同步更新内置 Agent Skills**：
    - 找到用户之前安装的 Skills 目录（通常为 `~/.agents/skills` 或 `~/.gemini/config/plugins/bifrost-pixinsight/skills`）并执行：
      ```bash

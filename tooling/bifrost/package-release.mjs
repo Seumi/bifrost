@@ -100,7 +100,7 @@ export function renderInstallGuide({ platform, moduleFile, version, binarySha256
     "     and click Start (optionally check 'Auto-start on PixInsight launch').",
     "",
     "5. Connect your MCP client (Antigravity, Claude, Cursor, Codex, AstroClaw):",
-    '   "bifrost": { "command": "npx", "args": ["-y", "bifrost-pixinsight"] }',
+    '   "bifrost": { "command": "npx", "args": ["-y", "bifrost-astro"] }',
     "",
     "Full guide & troubleshooting:",
     "https://github.com/Seumi/bifrost/blob/main/docs/runtime/bifrost/installation.md",

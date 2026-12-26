@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Bifrost** (`bifrost-pixinsight`) is a multi-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting **PixInsight 1.9.2+**, **Siril 1.4+**, and **Seti Astro Suite Pro 2.0+ (SASpro)** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
+**Bifrost** (`bifrost-astro`) is a multi-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting **PixInsight 1.9.2+**, **Siril 1.4+**, and **Seti Astro Suite Pro 2.0+ (SASpro)** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
 
 It connects **PixInsight** (standalone C++20 PCL native module `Bifrost-pxm` + embedded ES5-compatible PJSR engine covering SpiderMonkey on 1.9.2–1.9.3 and V8 on 1.9.4+), **Siril** (zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker), and **Seti Astro Suite Pro** (zero-click `--run-script` PyQt6 Live GUI bridge + direct headless CLI for `process`, `cc`, `solve`, `quickstack`, `stack`) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
 
@@ -22,13 +22,15 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whi
 1. **Detect the host environment**:
    - Check OS (`darwin` / `win32` / `linux`) and Node.js (`node -v`, require `>= 20`, tested on Node 22+).
    - Detect PixInsight (`C:\Program Files\PixInsight`, `/Applications/PixInsight`, or `/opt/PixInsight`), Siril 1.4+ (`siril-cli` on `PATH` or default OS app paths), and Seti Astro Suite Pro 2.0+ (`/Applications/SetiAstroSuitePro.app`, `SetiAstroSuitePro.exe`, or `setiastrosuitepro`).
-2. **Clone and build the MCP server**:
-   ```bash
-   git clone https://github.com/Seumi/bifrost.git
-   cd bifrost
-   npm ci && npm run build
-   ```
-   Built MCP entrypoints: `build/unified-index.js` (all 3 engines), `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only), `build/saspro-index.js` (Seti Astro Suite Pro only).
+2. **Install via npm (recommended, zero-compile) or clone & build from source**:
+   - **npm / `npx` (fastest — ideal for Siril & SASpro users and PixInsight prebuilt installs)**: configure MCP directly with `npx -y bifrost-astro` (or install globally with `npm i -g bifrost-astro`).
+   - **From source (for developers or local C++ builds)**:
+     ```bash
+     git clone https://github.com/Seumi/bifrost.git
+     cd bifrost
+     npm ci && npm run build
+     ```
+     Built MCP entrypoints: `build/unified-index.js` (all 3 engines), `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only), `build/saspro-index.js` (Seti Astro Suite Pro only).
 3. **If PixInsight is installed**:
    - Detect the installed PixInsight version (`1.9.6+` → track `pi-1.9.6`, `1.9.4–1.9.5` → `pi-1.9.4-1.9.5`, `1.9.2–1.9.3` → `pi-1.9.2-1.9.3`), download the matching track + OS archive from `https://github.com/Seumi/bifrost/releases/latest` (e.g., `bifrost-pixinsight-<track>-windows-x64.zip`, `bifrost-pixinsight-<track>-macos-universal.zip` or `macos-x64.zip` for `1.9.2–1.9.3`, or `bifrost-pixinsight-<track>-linux-x64.tar.gz`), and verify against `SHA256SUMS.txt`. *(If no matching release asset is published yet, fall back to [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) Option B to build from source.)*
    - On **macOS only**, strip quarantine **before** signing: `xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`.
@@ -44,7 +46,7 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whi
 5. **If Seti Astro Suite Pro 2.0+ is installed**:
    - **Zero extra setup required!** When SASpro GUI is open, Bifrost attaches automatically via `SetiAstroSuitePro --run-script` on the first tool call; headless CLI commands (`run_saspro_cli`) also work even when the GUI is closed. *(Optional: `npm run saspro:install` adds a Scripts-menu entry.)*
 6. **Register MCP server & Agent Skills**:
-   - Add `"bifrost"` to the user's MCP host config (`command: "node"`, `args: ["<abs-path-to-bifrost>/build/unified-index.js"]`, `env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`; or use `build/index.js`, `build/siril-index.js`, or `build/saspro-index.js` for a single engine).
+   - Add `"bifrost"` to the user's MCP host config (`command: "npx"`, `args: ["-y", "bifrost-astro"]`, `env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`; or for a local checkout: `command: "node"`, `args: ["<abs-path-to-bifrost>/build/unified-index.js"]`).
    - Install all 4 bundled skills (`bifrost`, `bifrost-siril`, `bifrost-saspro`, `astro-postprocessing-craft`): `npm run skill:install -- --dir ~/.agents/skills` (verify with `npm run skill:verify -- --dir ~/.agents/skills`; pass `--skill <name>` to install a subset).
 7. **Hard Agent Guardrails**:
    - **Never** run macOS `codesign` or modify `Bifrost-pxm.<ext>` bytes after `Bifrost-pxm.xsgn` is generated.
@@ -77,8 +79,8 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whi
   - **Multi-Document Windows, Masks, Snapshots & Comparison Plates**: clone documents, attach/invert luminance masks, non-blocking window cleanup & live autostretch sync, lossless 32-bit virtual snapshots, astropy WCS astrometry, and 2–4 view labeled side-by-side comparison plates (`render_view(viewIds=[...])`).
 - **Native Inline Rendering & Multi-View Comparison Plates**:
   - Zero-window native JPEG rendering and labeled 2–4 view comparison sheets (`render_view(viewIds=[...], inline=true)` on PixInsight and SASpro), with shared crop `rect`, consistent STF, and automatic temp-file cleanup.
-- **Four Flexible MCP Server Entrypoints**:
-  - **`bifrost`** (`build/unified-index.js`): unified 3-engine server that auto-detects and switches seamlessly between PixInsight, Siril, and Seti Astro Suite Pro.
+- **Four Flexible MCP Server Entrypoints** (`npm i -g bifrost-astro` or `npx -y bifrost-astro`):
+  - **`bifrost-astro` / `bifrost`** (`build/unified-index.js`): unified 3-engine server that auto-detects and switches seamlessly between PixInsight, Siril, and Seti Astro Suite Pro.
   - **`bifrost-pixinsight`** (`build/index.js`): PixInsight-only MCP server.
   - **`bifrost-siril`** (`build/siril-index.js`): Siril-only MCP server (no PixInsight installation required).
   - **`bifrost-saspro`** (`build/saspro-index.js`): Seti Astro Suite Pro-only MCP server (no PixInsight installation required).
@@ -173,23 +175,23 @@ Requires **Seti Astro Suite Pro 2.0+** installed on macOS, Windows, or Linux.
 
 ### 2. Configure Your MCP Client
 
-Build locally (`npm install && npm run build`) or use `npx` once published to npm, then choose the entrypoint that fits your workflow:
+Run zero-install directly from npm via **`npx -y bifrost-astro`** (recommended), install globally with `npm i -g bifrost-astro`, or build locally (`npm install && npm run build`):
 
-| Entrypoint | Local Path | `npx` Binary | Use Case |
+| Entrypoint | `npx` Command | Local Build Path | Use Case |
 | --- | --- | --- | --- |
-| **Unified (PixInsight + Siril + SASpro)** | `build/unified-index.js` | `bifrost` | One 3-engine server; auto-detects & switches seamlessly between PixInsight, Siril, and SASpro |
-| **PixInsight only** | `build/index.js` | `bifrost-pixinsight` | Dedicated PixInsight MCP surface |
-| **Siril only** | `build/siril-index.js` | `bifrost-siril` | Dedicated Siril 1.4+ MCP surface (no PixInsight needed) |
-| **Seti Astro Suite Pro only** | `build/saspro-index.js` | `bifrost-saspro` | Dedicated SASpro 2.0+ MCP surface (no PixInsight needed) |
+| **Unified (PixInsight + Siril + SASpro)** | `npx -y bifrost-astro` | `build/unified-index.js` | One 3-engine server; auto-detects & switches seamlessly between PixInsight, Siril, and SASpro |
+| **PixInsight only** | `npx -y -p bifrost-astro bifrost-pixinsight` | `build/index.js` | Dedicated PixInsight MCP surface |
+| **Siril only** | `npx -y -p bifrost-astro bifrost-siril` | `build/siril-index.js` | Dedicated Siril 1.4+ MCP surface (no PixInsight needed) |
+| **Seti Astro Suite Pro only** | `npx -y -p bifrost-astro bifrost-saspro` | `build/saspro-index.js` | Dedicated SASpro 2.0+ MCP surface (no PixInsight needed) |
 
-Example MCP configuration (Antigravity, Claude Desktop / Code, Cursor, Codex, etc.):
+Example MCP configuration using **`npx`** (Antigravity, Claude Desktop / Code, Cursor, Codex, etc.):
 
 ```json
 {
   "mcpServers": {
     "bifrost": {
-      "command": "node",
-      "args": ["/absolute/path/to/bifrost/build/unified-index.js"],
+      "command": "npx",
+      "args": ["-y", "bifrost-astro"],
       "env": {
         "BIFROST_MCP_OPTIONAL_TOOLS": "all"
       }
@@ -198,14 +200,14 @@ Example MCP configuration (Antigravity, Claude Desktop / Code, Cursor, Codex, et
 }
 ```
 
-Or use `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only), or `build/saspro-index.js` (SASpro only), or with `npx`:
+Or point directly at a local checkout (`build/unified-index.js`, `build/index.js`, `build/siril-index.js`, or `build/saspro-index.js`):
 
 ```json
 {
   "mcpServers": {
     "bifrost": {
-      "command": "npx",
-      "args": ["-y", "-p", "bifrost-pixinsight", "bifrost"],
+      "command": "node",
+      "args": ["/absolute/path/to/bifrost/build/unified-index.js"],
       "env": {
         "BIFROST_MCP_OPTIONAL_TOOLS": "all"
       }
@@ -244,7 +246,7 @@ Upgrade my local Bifrost installation (https://github.com/Seumi/bifrost): pull a
    git pull --ff-only
    npm ci && npm run build
    ```
-   *(If the user runs Bifrost via `npx`, note that restarting their MCP client picks up the latest npm release.)*
+   *(If installed via npm: run `npm update -g bifrost-astro` or use `npx -y bifrost-astro@latest` and restart your MCP client.)*
 2. **Sync bundled Agent Skills**:
    - Locate where the user installed Bifrost skills (commonly `~/.agents/skills` or `~/.gemini/config/plugins/bifrost-pixinsight/skills`) and run:
      ```bash

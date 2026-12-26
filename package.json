@@ -1,15 +1,22 @@
 {
-  "name": "bifrost-pixinsight",
+  "name": "bifrost-astro",
   "version": "0.5.0",
   "description": "Bifrost — Multi-engine astrophotography MCP server & bifrost/2 IPC bridge for PixInsight 1.9.2+, Siril 1.4+, and Seti Astro Suite Pro 2.0+",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "workspaces": [
     "packages/contracts",
     "packages/engine",
     "apps/mcp-server"
   ],
-  "main": "build/index.js",
+  "main": "build/unified-index.js",
   "bin": {
+    "bifrost-astro": "build/unified-index.js",
     "bifrost": "build/unified-index.js",
     "bifrost-pixinsight": "build/index.js",
     "bifrost-siril": "build/siril-index.js",
@@ -18,9 +25,12 @@
   },
   "files": [
     "build",
+    "!build/**/*.js.map",
     "integrations/skills",
     "runtime/siril",
     "runtime/saspro",
+    "!runtime/**/__pycache__",
+    "!runtime/**/*.pyc",
     "runtime/bifrost/assets/bifrost-icon.svg",
     "README.md",
     "README.zh-CN.md",
@@ -39,6 +49,7 @@
   },
   "scripts": {
     "build": "node tooling/build/build-server.mjs",
+    "prepublishOnly": "npm run build && npm run check:boundaries",
     "dev": "node tooling/build/build-server.mjs --watch",
     "start": "node build/index.js",
     "test": "node tooling/build/build-server.mjs && node tooling/checks/check-doc-links.mjs && node tooling/tests/run-tests.mjs",

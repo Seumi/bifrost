@@ -78,6 +78,25 @@ try {
     }
   }
 
+  // Also verify the primary `bifrost-astro` unified 3-engine CLI bin starts cleanly.
+  const unifiedEntry = path.join(installedPackage, "build", "unified-index.js");
+  const unifiedClient = new Client({ name: "bifrost-unified-package-check", version: "1.0.0" });
+  const unifiedTransport = new StdioClientTransport({
+    command: process.execPath, args: [unifiedEntry],
+    env: { ...process.env, BIFROST_HOME: path.join(temp, "bifrost-unified") },
+  });
+  try {
+    await unifiedClient.connect(unifiedTransport);
+    const { tools } = await unifiedClient.listTools();
+    const names = new Set(tools.map((tool) => tool.name));
+    for (const required of ["run_process", "run_siril_command", "get_saspro_tools", "inspect_subframes", "query_field_objects"]) {
+      if (!names.has(required)) throw new Error(`Installed unified bifrost-astro bin missing tool: ${required}`);
+    }
+    console.log(`Clean unified bin OK: ${artifact.name}@${artifact.version} (${names.size} unified MCP tools)`);
+  } finally {
+    await unifiedClient.close();
+  }
+
   // Run the shipped npm script, not the checkout's installer. It must carry
   // all four bundled skills (bifrost, bifrost-siril, bifrost-saspro, astro-postprocessing-craft)
   // and their references into a client root without an MCP config file.
