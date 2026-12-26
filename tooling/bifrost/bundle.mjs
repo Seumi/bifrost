@@ -3,7 +3,8 @@ import path from "node:path";
 import vm from "node:vm";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
+import ts from "typescript";
 import { resolveConfig, runtimeRoot } from "./config.mjs";
 import { checkVersion, versionString } from "./version.mjs";
 
@@ -26,7 +27,7 @@ export function splitUtf8(source, limit = 8192) {
 export async function compileScripts() {
   const entry = path.join(runtimeRoot, "scripts", "entry.ts");
   const result = await build({
-    entryPoints: [entry], bundle: true, minify: true, write: false, platform: "neutral",
+    entryPoints: [entry], bundle: true, minify: false, write: false, platform: "neutral",
     format: "iife", globalName: "BifrostScripts", target: "es2020",
     legalComments: "none", charset: "utf8", metafile: true,
   });
@@ -36,8 +37,26 @@ export async function compileScripts() {
     if (!normalize(path.resolve(input)).startsWith(normalize(sourceRoot)))
       throw new Error(`Bifrost bundle must only contain its script sources: ${input}`);
   }
+  // Downlevel bundled JS to pure ES5 so PixInsight 1.9.2-1.9.3 (SpiderMonkey 24) and 1.9.4+ (V8) run the exact same bundle.
+  const es5 = ts.transpileModule(result.outputFiles[0].text, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES5,
+      isolatedModules: false,
+      allowJs: true,
+      removeComments: true,
+      strict: false,
+    },
+    reportDiagnostics: true,
+  });
+  const es5Errors = (es5.diagnostics ?? []).filter((d) => d.category === ts.DiagnosticCategory.Error);
+  if (es5Errors.length > 0) {
+    throw new Error(`ES5 transpile failed: ${es5Errors.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")).join("; ")}`);
+  }
+  const minified = await transform(es5.outputText, {
+    minify: true, target: "es5", legalComments: "none", charset: "utf8",
+  });
   // Normalize line endings so C++ raw-string phase-1 CRLF normalization cannot diverge from kScriptHash on Windows.
-  const source = result.outputFiles[0].text.replace(/\r\n/g, "\n");
+  const source = minified.code.replace(/\r\n/g, "\n");
   const context = vm.createContext({});
   vm.runInContext(source, context, { timeout: 1000 });
   const exportsObj = context.BifrostScripts;

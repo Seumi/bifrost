@@ -307,3 +307,125 @@ test("dispatchJson returns response JSON in memory without any File writes", () 
   assert.equal(parsed.data.value, 42);
   assert.equal(h.files.size, 0);
 });
+
+test("compiled bundle is pure ES5 and runs with ES6+ globals and prototypes stripped (SpiderMonkey 24 / PI 1.9.2–1.9.3)", () => {
+  // Verify esbuild output contains no ES6+ runtime globals or methods
+  for (const forbidden of [
+    /\bnew\s+(?:Set|Map|WeakSet|WeakMap)\b/,
+    /\b(?:Number\.(?:isFinite|isInteger|isNaN)|Math\.trunc|Object\.(?:assign|values|entries))\b/,
+    /\.(?:flatMap|includes|startsWith|endsWith)\s*\(/,
+    /\b(?:const|let|class)\s+[A-Za-z_$]/,
+    /=>/,
+  ]) {
+    assert.doesNotMatch(compiled.source, forbidden, `Bundle must stay ES5-compatible; matched ${forbidden}`);
+  }
+
+  const es5Context = vm.createContext({
+    File: {
+      exists() { return false; },
+      writeTextFile() {},
+      move() {},
+    },
+    View: {
+      viewById(id) {
+        if (id === "missing") return null;
+        return {
+          isNull: false,
+          id: "Main",
+          fullId: id,
+          uniqueId: "uid-1",
+          historyIndex: 1,
+          canGoBackward: true,
+          canGoForward: false,
+          stf: [[0.5, 0, 1, 0, 1]],
+          properties: ["propA"],
+          propertyValue(k) { return k === "propA" ? 123 : null; },
+          processing: { length: 1, at() { return { processId() { return "STF"; }, toSource() { return "<src/>"; } }; } },
+          image: { width: 100, height: 80, numberOfChannels: 3, isColor: true },
+        };
+      },
+    },
+    ImageWindow: {
+      activeWindow: null,
+      windows: [],
+      windowById() { return null; },
+      open() { return []; },
+    },
+  });
+
+  // Strip ES6+ constructors and prototype methods to simulate SpiderMonkey 24 in PI 1.9.2–1.9.3
+  vm.runInContext(`
+    delete globalThis.Set;
+    delete globalThis.Map;
+    delete globalThis.WeakSet;
+    delete globalThis.WeakMap;
+    delete globalThis.Symbol;
+    delete globalThis.Proxy;
+    delete globalThis.Reflect;
+    delete Object.assign;
+    delete Object.values;
+    delete Object.entries;
+    delete Array.from;
+    delete Array.prototype.includes;
+    delete Array.prototype.find;
+    delete Array.prototype.findIndex;
+    delete Array.prototype.flatMap;
+    delete Array.prototype.flat;
+    delete String.prototype.includes;
+    delete String.prototype.startsWith;
+    delete String.prototype.endsWith;
+    delete Number.isInteger;
+    delete Number.isFinite;
+    delete Number.isNaN;
+    delete Math.trunc;
+    function LegacyProcess() { this.gain = 2; }
+    LegacyProcess.ModeA = 1;
+    LegacyProcess.prototype.executeOn = function(view) { globalThis.ranOn = view.fullId; return true; };
+    LegacyProcess.prototype.executeGlobal = function() { globalThis.ranGlobal = true; return true; };
+    LegacyProcess.prototype.validate = function() { return true; };
+  `, es5Context);
+
+  vm.runInContext(compiled.source, es5Context);
+
+  const runEs5 = (id, operation, args = {}) => {
+    es5Context.requestText = JSON.stringify({ type: "request", protocol: "bifrost/2", id, operation, sessionId: SESSION, arguments: args });
+    es5Context.contextText = JSON.stringify({ id, runtime: { version: "0.2.0.8", buildId: "fixture", instanceId: 1, pid: 42, sessionId: SESSION } });
+    return JSON.parse(vm.runInContext("BifrostScripts.dispatchJson(requestText, JSON.parse(contextText))", es5Context));
+  };
+
+  const desc = runEs5("es5-1", "runtime.describe");
+  assert.equal(desc.outcome, "succeeded");
+  assert.equal(desc.data.operations.length, compiled.operationNames.length);
+
+  const pDesc = runEs5("es5-2", "process.describe", { processId: "LegacyProcess" });
+  assert.equal(pDesc.outcome, "succeeded");
+  assert.equal(pDesc.data.constants.ModeA, 1);
+
+  const pExec = runEs5("es5-3", "process.execute", { processId: "LegacyProcess", parameters: { gain: 5 }, target: { kind: "view", viewId: "Main" } });
+  assert.equal(pExec.outcome, "succeeded");
+  assert.equal(es5Context.ranOn, "Main");
+
+  const hist = runEs5("es5-4", "history.list", { viewId: "Main" });
+  assert.equal(hist.outcome, "succeeded");
+  assert.equal(hist.data.entries.length, 1);
+
+  const natPsf = runEs5("es5-5", "native.image.psf", { viewId: "Main", psfType: "moffat4", maxStars: 200 });
+  assert.equal(natPsf.error.code, "NATIVE_HOST_REQUIRED");
+
+  const natWcs = runEs5("es5-6", "native.image.wcs", { viewId: "Main", pixelPoints: [{ x: 1, y: 2 }], celestialPoints: [{ ra: 10, dec: 20 }] });
+  assert.equal(natWcs.error.code, "NATIVE_HOST_REQUIRED");
+
+  const natHist = runEs5("es5-7", "native.image.histogram", { viewId: "Main", rect: [0.9, 1.2, 10.7, 20.1] });
+  assert.equal(natHist.error.code, "NATIVE_HOST_REQUIRED");
+
+  const natNeut = runEs5("es5-8", "native.image.neutrality", { viewId: "Main", mode: "linear", signalChannel: "R" });
+  assert.equal(natNeut.error.code, "NATIVE_HOST_REQUIRED");
+
+  const badOp = runEs5("es5-9", "does.not.exist", {});
+  assert.equal(badOp.outcome, "failed");
+  assert.equal(badOp.execution, "not_started");
+  assert.equal(badOp.error.code, "UNKNOWN_OPERATION");
+
+  const circ = runEs5("es5-10", "script.evaluate", { code: "var a = {}; a.self = a; a" });
+  assert.equal(circ.error.code, "JSON_SERIALIZATION_FAILED");
+});

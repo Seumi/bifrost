@@ -1,4 +1,5 @@
 import { defineOperation } from "../operation.js";
+import { mergeObjects } from "../es5.js";
 import { imageIdSchema, requireImageId, resolveImage } from "../image-host.js";
 import { OperationError } from "../types.js";
 import { hasOwnKey, rejectUnknownKeys, requireBoolean, requireNonEmptyString, requireString } from "../validators.js";
@@ -25,7 +26,7 @@ export const imageSave = defineOperation<Arguments>({
   },
   executor(args, context) {
     const window = resolveImage(args.imageId);
-    const source = { ...viewState(window.mainView), ...provenance(context) };
+    const source = mergeObjects(viewState(window.mainView), provenance(context));
     if (File.exists(args.path) && !args.overwrite)
       throw new OperationError("DESTINATION_EXISTS", "Destination exists; overwrite must be explicit", { path: args.path }, true);
     // Always pass format hints explicitly; overwrite semantics are request-driven without opening an SDK overwrite prompt.

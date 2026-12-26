@@ -40,37 +40,99 @@ export interface RequestEnvelope {
   arguments: JsonObject;
 }
 
-export class BifrostError extends Error {
+export interface BifrostError extends Error {
   readonly code: string;
   readonly details?: JsonValue;
   readonly notStarted: boolean;
+}
 
-  constructor(code: string, message: string, details?: JsonValue, notStarted = false) {
-    super(message);
-    this.name = "BifrostError";
-    this.code = code;
-    this.notStarted = notStarted;
-    if (details !== undefined) this.details = details;
+export interface BifrostErrorConstructor {
+  new (code: string, message: string, details?: JsonValue, notStarted?: boolean): BifrostError;
+  prototype: BifrostError;
+}
+
+export interface ProtocolErrorConstructor {
+  new (code: string, message: string, details?: JsonValue): BifrostError;
+  prototype: BifrostError;
+}
+
+export interface OperationErrorConstructor {
+  new (code: string, message: string, details?: JsonValue, notStarted?: boolean): BifrostError;
+  prototype: BifrostError;
+}
+
+export interface SerializationErrorConstructor {
+  new (message: string, details?: JsonValue): BifrostError;
+  prototype: BifrostError;
+}
+
+function initBifrostError(
+  target: Record<string, unknown>,
+  name: string,
+  code: string,
+  message: string,
+  details?: JsonValue,
+  notStarted?: boolean
+): void {
+  target["name"] = name;
+  target["message"] = message;
+  target["code"] = code;
+  target["notStarted"] = notStarted === true;
+  if (details !== undefined) target["details"] = details;
+  try {
+    const sample = new Error(message);
+    if (typeof sample.stack === "string") target["stack"] = sample.stack;
+  } catch (_error: unknown) {
+    // Ignore hosts without Error.stack.
   }
 }
 
-export class ProtocolError extends BifrostError {
-  constructor(code: string, message: string, details?: JsonValue) {
-    super(code, message, details, true);
-    this.name = "ProtocolError";
-  }
+function BifrostErrorImpl(
+  this: Record<string, unknown>,
+  code: string,
+  message: string,
+  details?: JsonValue,
+  notStarted?: boolean
+): void {
+  initBifrostError(this, "BifrostError", code, message, details, notStarted);
 }
+BifrostErrorImpl.prototype = Object.create(Error.prototype);
+BifrostErrorImpl.prototype.constructor = BifrostErrorImpl;
 
-export class OperationError extends BifrostError {
-  constructor(code: string, message: string, details?: JsonValue, notStarted = false) {
-    super(code, message, details, notStarted);
-    this.name = "OperationError";
-  }
+function ProtocolErrorImpl(
+  this: Record<string, unknown>,
+  code: string,
+  message: string,
+  details?: JsonValue
+): void {
+  initBifrostError(this, "ProtocolError", code, message, details, true);
 }
+ProtocolErrorImpl.prototype = Object.create(BifrostErrorImpl.prototype);
+ProtocolErrorImpl.prototype.constructor = ProtocolErrorImpl;
 
-export class SerializationError extends BifrostError {
-  constructor(message: string, details?: JsonValue) {
-    super("JSON_SERIALIZATION_FAILED", message, details);
-    this.name = "SerializationError";
-  }
+function OperationErrorImpl(
+  this: Record<string, unknown>,
+  code: string,
+  message: string,
+  details?: JsonValue,
+  notStarted?: boolean
+): void {
+  initBifrostError(this, "OperationError", code, message, details, notStarted);
 }
+OperationErrorImpl.prototype = Object.create(BifrostErrorImpl.prototype);
+OperationErrorImpl.prototype.constructor = OperationErrorImpl;
+
+function SerializationErrorImpl(
+  this: Record<string, unknown>,
+  message: string,
+  details?: JsonValue
+): void {
+  initBifrostError(this, "SerializationError", "JSON_SERIALIZATION_FAILED", message, details, false);
+}
+SerializationErrorImpl.prototype = Object.create(BifrostErrorImpl.prototype);
+SerializationErrorImpl.prototype.constructor = SerializationErrorImpl;
+
+export const BifrostError = BifrostErrorImpl as unknown as BifrostErrorConstructor;
+export const ProtocolError = ProtocolErrorImpl as unknown as ProtocolErrorConstructor;
+export const OperationError = OperationErrorImpl as unknown as OperationErrorConstructor;
+export const SerializationError = SerializationErrorImpl as unknown as SerializationErrorConstructor;

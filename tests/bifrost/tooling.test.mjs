@@ -38,6 +38,10 @@ test("config honors SDK overrides and probes platform candidates", () => {
   assert.equal(config.includeRoot, "/headers");
   assert.equal(config.slices[0].libraryRoot, "/libraries");
   assert.throws(() => resolveConfig({ platform: "unsupported" }), /Unsupported/);
+
+  const macX64 = resolveConfig({ platform: "darwin", home: "/user", env: { BIFROST_DARWIN_ARCHES: "x86_64" }, exists: () => false });
+  assert.deepEqual(macX64.slices.map((s) => s.architecture), ["x86_64"]);
+  assert.throws(() => resolveConfig({ platform: "darwin", home: "/user", env: { BIFROST_DARWIN_ARCHES: "ppc64" }, exists: () => false }), /Unsupported macOS architecture/);
 });
 
 test("UTF-8 chunks preserve code points and byte limit", () => {

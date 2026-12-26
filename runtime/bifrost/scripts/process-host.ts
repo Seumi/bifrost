@@ -1,3 +1,4 @@
+import { contains, isFiniteNumber } from "./es5.js";
 import { OperationError, type JsonObject, type JsonValue } from "./types.js";
 import { resolveView } from "./view-host.js";
 import { isForbiddenKey, isSafeIdentifier, structuredErrorFromUnknown, toJsonValue } from "./validators.js";
@@ -8,16 +9,20 @@ export function validateProcessId(processId: string): void {
   if (!isSafeIdentifier(processId)) throw new OperationError("INVALID_PROCESS_ID", "processId must be a C identifier");
 }
 
-const NON_PROCESS_HOST_GLOBALS = new Set([
+const NON_PROCESS_HOST_GLOBALS: readonly string[] = [
   "ImageWindow", "View", "Image", "Dialog", "Control", "Bitmap", "Graphics",
   "File", "FileFormat", "FileFormatInstance", "FITSKeyword", "Rect", "Point",
   "Font", "Pen", "Brush", "Matrix", "Vector", "ByteArray", "Timer",
   "ExternalProcess", "NetworkTransfer", "Crypto", "CryptographicHash",
-]);
+];
+
+const SKIP_CONSTRUCTOR_KEYS: readonly string[] = [
+  "length", "name", "prototype", "arguments", "caller", "__proto__", "constructor",
+];
 
 export function constructProcess(processId: string): Record<string, unknown> {
   validateProcessId(processId);
-  if (NON_PROCESS_HOST_GLOBALS.has(processId)) {
+  if (contains(NON_PROCESS_HOST_GLOBALS, processId)) {
     throw new OperationError("INVALID_PROCESS_INSTANCE", "Target identifier is a host utility class, not a PixInsight process", { processId });
   }
   let constructorValue: unknown;
@@ -47,18 +52,18 @@ export function describeConstants(process: Record<string, unknown>): Record<stri
   const constants: Record<string, JsonValue> = {};
   const ctor = process["constructor"] as Record<string, unknown> | undefined;
   if (!ctor || (typeof ctor !== "function" && typeof ctor !== "object")) return constants;
-  const skip = new Set(["length", "name", "prototype", "arguments", "caller", "__proto__", "constructor"]);
   let keys: string[] = [];
   try {
     keys = Object.getOwnPropertyNames(ctor);
   } catch (_error: unknown) {
     return constants;
   }
-  for (const key of keys) {
-    if (skip.has(key) || isForbiddenKey(key)) continue;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] as string;
+    if (contains(SKIP_CONSTRUCTOR_KEYS, key) || isForbiddenKey(key)) continue;
     try {
       const value = ctor[key];
-      if (typeof value === "number" && Number.isFinite(value)) constants[key] = value;
+      if (isFiniteNumber(value)) constants[key] = value;
       else if (typeof value === "string" || typeof value === "boolean") constants[key] = value;
     } catch (_error: unknown) {
       // Ignore restricted host static properties.
@@ -93,11 +98,13 @@ export function describeParameters(process: Record<string, unknown>): JsonValue[
 
 export function applyParameters(process: Record<string, unknown>, parameters: JsonObject): void {
   const names = Object.keys(parameters);
-  for (const name of names) {
+  for (let index = 0; index < names.length; index += 1) {
+    const name = names[index] as string;
     if (isForbiddenKey(name) || !(name in process) || typeof process[name] === "function")
       throw new OperationError("UNKNOWN_PROCESS_PARAMETER", "Process parameter is not settable", { parameter: name });
   }
-  for (const name of names) {
+  for (let index = 0; index < names.length; index += 1) {
+    const name = names[index] as string;
     try { process[name] = parameters[name]; }
     catch (error: unknown) {
       throw new OperationError("PARAMETER_ASSIGNMENT_FAILED", "Process parameter assignment failed", { parameter: name, message: structuredErrorFromUnknown(error, "PARAMETER_ASSIGNMENT_FAILED").message });

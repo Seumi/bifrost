@@ -1,4 +1,5 @@
 import { defineOperation } from "../operation.js";
+import { mergeObjects } from "../es5.js";
 import { describeImage, imageIdSchema, requireImageId, resolveImage } from "../image-host.js";
 import { hasOwnKey, rejectUnknownKeys, requireNonEmptyString, toJsonValue } from "../validators.js";
 import { OperationError, type JsonObject } from "../types.js";
@@ -20,6 +21,6 @@ export const imageDescribe = defineOperation<{ imageId: string; propertyIds: str
       try { return { id, value: toJsonValue(view.propertyValue(id), "property." + id), readable: true }; }
       catch (error: unknown) { return { id, readable: false, diagnostic: String(error) }; }
     });
-    return { ...describeImage(window), stf: toJsonValue(view.stf, "stf"), propertyIds: view.properties, properties };
+    return mergeObjects(describeImage(window), { stf: toJsonValue(view.stf, "stf"), propertyIds: view.properties, properties });
   }
 });

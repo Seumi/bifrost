@@ -85,7 +85,7 @@ void HostLifecycle::Start() {
   try {
     const auto hostVersion = HostVersionCode();
     if (hostVersion < generated::kMinimumHostCode) {
-      throw std::runtime_error("PixInsight host version is below the supported V8 baseline");
+      throw std::runtime_error("PixInsight host version is below the supported 1.9.2 baseline");
     }
     identity_ = {HostInstanceSlot(), ProcessId(), NewSessionId()};
     executor_ = std::make_unique<PjsrExecutor>(identity_);

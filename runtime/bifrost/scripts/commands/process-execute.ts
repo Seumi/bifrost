@@ -27,7 +27,9 @@ export const processExecute = defineOperation<Arguments>({
     const processId = requireString(input["processId"], "arguments.processId");
     validateProcessId(processId);
     const parameters = hasOwnKey(input, "parameters") ? requireJsonObject(input["parameters"], "arguments.parameters") : {};
-    for (const name of Object.keys(parameters)) {
+    const paramNames = Object.keys(parameters);
+    for (let index = 0; index < paramNames.length; index += 1) {
+      const name = paramNames[index] as string;
       if (isForbiddenKey(name)) throw new OperationError("FORBIDDEN_KEY", "Unsafe parameter key", { parameter: name });
     }
     return { processId, parameters, target: parseTarget(input["target"]) };

@@ -284,10 +284,11 @@ export function exportDeliverableScript(options: {
     }
 
     var ext = outPath.toLowerCase();
+    function hasExt(s, suf) { return s.length >= suf.length && s.slice(s.length - suf.length) === suf; }
     var depth = ${JSON.stringify(options.bitDepth ?? null)};
     if (!depth) {
-      if (ext.endsWith(".jpg") || ext.endsWith(".jpeg")) depth = "8";
-      else if (ext.endsWith(".tif") || ext.endsWith(".tiff") || ext.endsWith(".png")) depth = "16";
+      if (hasExt(ext, ".jpg") || hasExt(ext, ".jpeg")) depth = "8";
+      else if (hasExt(ext, ".tif") || hasExt(ext, ".tiff") || hasExt(ext, ".png")) depth = "16";
       else depth = "32f";
     }
     if (depth === "8") tw.setSampleFormat(8, false);
@@ -295,9 +296,9 @@ export function exportDeliverableScript(options: {
     else tw.setSampleFormat(32, true);
 
     var hints = "";
-    if (ext.endsWith(".xisf")) hints = "compression-codec " + ${JSON.stringify(options.compression ?? "zlib+sh")};
-    else if (ext.endsWith(".jpg") || ext.endsWith(".jpeg")) hints = "quality " + ${JSON.stringify(options.quality ?? 100)};
-    else if (ext.endsWith(".tif") || ext.endsWith(".tiff")) hints = "compression-codec none";
+    if (hasExt(ext, ".xisf")) hints = "compression-codec " + ${JSON.stringify(options.compression ?? "zlib+sh")};
+    else if (hasExt(ext, ".jpg") || hasExt(ext, ".jpeg")) hints = "quality " + ${JSON.stringify(options.quality ?? 100)};
+    else if (hasExt(ext, ".tif") || hasExt(ext, ".tiff")) hints = "compression-codec none";
 
     var ok = tw.saveAs(outPath, false, false, true, false, hints);
     if (!ok) throw new Error("Failed to export image to: " + outPath);

@@ -1,4 +1,5 @@
 import { defineOperation } from "../operation.js";
+import { mergeObjects } from "../es5.js";
 import { historyIndexSchema, requireHistoryIndex, seekHistory, viewIdSchema } from "../history-host.js";
 import { OperationError } from "../types.js";
 import { resolveViewIdentity } from "../view-host.js";
@@ -34,6 +35,6 @@ export const historyRestore = defineOperation<{ checkpoint: Checkpoint }>({
     if (args.checkpoint.sessionId !== context.runtime.sessionId)
       throw new OperationError("CHECKPOINT_SESSION_MISMATCH", "Checkpoint belongs to a different runtime session");
     const view = resolveViewIdentity(args.checkpoint.viewUniqueId);
-    return { ...seekHistory(view, args.checkpoint.position), checkpointKind: "history-position", pixelSnapshot: false, branchVerified: false };
+    return mergeObjects(seekHistory(view, args.checkpoint.position), { checkpointKind: "history-position", pixelSnapshot: false, branchVerified: false });
   }
 });

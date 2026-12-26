@@ -1,3 +1,4 @@
+import { isIntegerNumber, mergeObjects } from "./es5.js";
 import { OperationError, type JsonObject } from "./types.js";
 import { requireNonEmptyString } from "./validators.js";
 
@@ -9,7 +10,7 @@ export function requireViewId(value: unknown): string {
 }
 
 export function requireHistoryIndex(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 4294967295)
+  if (!isIntegerNumber(value) || value < 0 || value > 4294967295)
     throw new OperationError("INVALID_ARGUMENTS", path + " must be a uint32 history index", { path });
   return value;
 }
@@ -28,5 +29,5 @@ export function seekHistory(view: HostView, position: number): JsonObject {
   const after = view.historyIndex;
   if (after !== position)
     throw new OperationError("HISTORY_POSITION_UNREACHED", "Host did not reach the requested history position", { requested: position, before, after });
-  return { ...describeHistory(view), previousPosition: before, moved: before !== after };
+  return mergeObjects(describeHistory(view), { previousPosition: before, moved: before !== after });
 }

@@ -1,3 +1,4 @@
+import { isFiniteNumber } from "./es5.js";
 import { BifrostError, PROTOCOL, ProtocolError, SerializationError, type BifrostResponse, type Execution, type JsonObject, type JsonValue, type Outcome, type RequestEnvelope } from "./types.js";
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -53,7 +54,9 @@ export function requireNonEmptyString(value: unknown, path: string): string {
 }
 
 export function rejectUnknownKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
-  for (const key of Object.keys(value)) {
+  const keys = Object.keys(value);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index] as string;
     if (allowed.indexOf(key) === -1) {
       throw new ProtocolError("INVALID_ARGUMENTS", path + " has unsupported field " + key, { path, field: key });
     }
@@ -148,10 +151,10 @@ export function toJsonObject(value: Record<string, unknown>, path: string): Json
 const MAX_JSON_DEPTH = 64;
 
 export function toJsonValue(value: unknown, path: string): JsonValue {
-  return toJsonValueInner(value, path, new Set(), 0);
+  return toJsonValueInner(value, path, [], 0);
 }
 
-function toJsonValueInner(value: unknown, path: string, seen: Set<unknown>, depth: number): JsonValue {
+function toJsonValueInner(value: unknown, path: string, seen: unknown[], depth: number): JsonValue {
   if (depth > MAX_JSON_DEPTH) {
     throw new SerializationError(path + " exceeds maximum JSON nesting depth (" + String(MAX_JSON_DEPTH) + ")", { path });
   }
@@ -159,7 +162,7 @@ function toJsonValueInner(value: unknown, path: string, seen: Set<unknown>, dept
   const valueType = typeof value;
   if (typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new SerializationError(path + " must be a finite number", { path });
+    if (!isFiniteNumber(value)) throw new SerializationError(path + " must be a finite number", { path });
     return value;
   }
   if (valueType === "undefined" || valueType === "function" || valueType === "symbol" || valueType === "bigint") {
@@ -168,10 +171,10 @@ function toJsonValueInner(value: unknown, path: string, seen: Set<unknown>, dept
   if (typeof value !== "object") {
     throw new SerializationError(path + " is not JSON-serializable", { path, type: valueType });
   }
-  if (seen.has(value)) {
+  if (seen.indexOf(value) !== -1) {
     throw new SerializationError(path + " contains a circular reference", { path });
   }
-  seen.add(value);
+  seen.push(value);
   try {
     if (Array.isArray(value)) {
       const result: JsonValue[] = [];
@@ -185,12 +188,14 @@ function toJsonValueInner(value: unknown, path: string, seen: Set<unknown>, dept
     }
     // JSON data may contain arbitrary field names; a null-prototype container prevents __proto__ assignment side effects.
     const result = Object.create(null) as JsonObject;
-    for (const key of Object.keys(value)) {
+    const keys = Object.keys(value);
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index] as string;
       result[key] = toJsonValueInner(value[key], path + "." + key, seen, depth + 1);
     }
     return result;
   } finally {
-    seen.delete(value);
+    seen.pop();
   }
 }
 

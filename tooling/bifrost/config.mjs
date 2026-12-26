@@ -6,6 +6,30 @@ import { fileURLToPath } from "node:url";
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const runtimeRoot = path.join(repoRoot, "runtime", "bifrost");
 
+function parseDarwinSlices(spec) {
+  if (!spec || !spec.trim()) {
+    return [{ name: "x64", architecture: "x86_64" }, { name: "arm64", architecture: "arm64" }];
+  }
+  const seen = new Set();
+  const slices = [];
+  for (const raw of spec.split(",")) {
+    const token = raw.trim().toLowerCase();
+    if (!token) continue;
+    const normalized = token === "x64" || token === "x86_64"
+      ? { name: "x64", architecture: "x86_64" }
+      : token === "arm64"
+        ? { name: "arm64", architecture: "arm64" }
+        : null;
+    if (!normalized) throw new Error(`Unsupported macOS architecture in BIFROST_DARWIN_ARCHES: ${raw}`);
+    if (!seen.has(normalized.architecture)) {
+      seen.add(normalized.architecture);
+      slices.push(normalized);
+    }
+  }
+  if (slices.length === 0) throw new Error("BIFROST_DARWIN_ARCHES must specify at least one architecture");
+  return slices;
+}
+
 /** Path resolution accepts injectable platform and file-existence probes so all three platform branches can be tested independently of the host machine. */
 export function resolveConfig({ env = process.env, platform = process.platform, arch = process.arch, home = os.homedir(), exists = fs.existsSync } = {}) {
   if (!["win32", "linux", "darwin"].includes(platform))
@@ -24,7 +48,7 @@ export function resolveConfig({ env = process.env, platform = process.platform, 
   const libraryFile = platform === "win32" ? "PCL-pxi.lib" : "libPCL-pxi.a";
   const nativeArch = arch === "arm64" ? "arm64" : "x64";
   const slices = platform === "darwin"
-    ? [{ name: "x64", architecture: "x86_64" }, { name: "arm64", architecture: "arm64" }]
+    ? parseDarwinSlices(env.BIFROST_DARWIN_ARCHES)
     : [{ name: "native", architecture: nativeArch }];
   return {
     platform, piRoot, runtimeRoot, buildRoot, moduleFile,

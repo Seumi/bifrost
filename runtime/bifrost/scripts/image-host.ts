@@ -24,16 +24,17 @@ export function describeImage(window: HostImageWindow): JsonObject {
     id,
     viewUniqueId: window.mainView.uniqueId,
     historyPosition: window.mainView.historyIndex,
-    modified: window.isModified ?? null,
-    visible: window.visible ?? null,
+    modified: window.isModified !== undefined && window.isModified !== null ? window.isModified : null,
+    visible: window.visible !== undefined && window.visible !== null ? window.visible : null,
     active: active && !active.isNull ? active.mainView.uniqueId === window.mainView.uniqueId : false,
     filePath: window.filePath,
     geometry: { width: image.width, height: image.height, channels: image.numberOfChannels },
     sample: { bits: window.bitsPerSample, floatingPoint: window.isFloatSample, color: image.isColor },
     astrometry: { hasSolution: window.hasAstrometricSolution },
-    views: [
-      { id, kind: "main", uniqueId: window.mainView.uniqueId },
-      ...window.previews.map((view) => ({ id: id + "->" + view.id, kind: "preview", uniqueId: view.uniqueId }))
-    ]
+    views: ([
+      { id, kind: "main", uniqueId: window.mainView.uniqueId }
+    ] as JsonObject[]).concat(
+      window.previews.map((view): JsonObject => ({ id: id + "->" + view.id, kind: "preview", uniqueId: view.uniqueId }))
+    )
   };
 }

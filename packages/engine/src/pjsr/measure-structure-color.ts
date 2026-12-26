@@ -39,13 +39,14 @@ export function structureColorScript(
   var img = v.image;
   if (!img.isColor) return JSON.stringify({error: "structure_color measurement requires a color image"});
 
+  var trunc = function(x){ return x < 0 ? Math.ceil(x) : Math.floor(x); };
   var X0 = 0, Y0 = 0, X1 = img.width, Y1 = img.height;
   var rc = ${r};
   if (rc) {
-    X0 = Math.max(0, Math.min(img.width-1,  Math.trunc(rc[0])));
-    Y0 = Math.max(0, Math.min(img.height-1, Math.trunc(rc[1])));
-    X1 = Math.min(img.width, Math.max(X0+1, Math.trunc(rc[2])));
-    Y1 = Math.min(img.height, Math.max(Y0+1, Math.trunc(rc[3])));
+    X0 = Math.max(0, Math.min(img.width-1,  trunc(rc[0])));
+    Y0 = Math.max(0, Math.min(img.height-1, trunc(rc[1])));
+    X1 = Math.min(img.width, Math.max(X0+1, trunc(rc[2])));
+    Y1 = Math.min(img.height, Math.max(Y0+1, trunc(rc[3])));
   }
   var rw = X1-X0, rh = Y1-Y0;
   var stride = Math.max(1, Math.floor(Math.sqrt(rw*rh/${Math.trunc(targetSamples)})));

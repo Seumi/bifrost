@@ -26,7 +26,12 @@ export const imageOpen = defineOperation<Arguments>({
     const opened = ImageWindow.open(args.path, args.imageId, args.formatHints, args.copy);
     if (opened.length === 0) throw new OperationError("IMAGE_OPEN_FAILED", "No image windows were opened", { path: args.path });
     const images = opened.map(describeImage);
-    if (args.visible) for (const window of opened) window.show();
+    if (args.visible) {
+      for (let index = 0; index < opened.length; index += 1) {
+        const window = opened[index];
+        if (window) window.show();
+      }
+    }
     return { images };
   }
 });

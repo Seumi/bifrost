@@ -7,7 +7,7 @@
 - The same official `MetaModule` documentation specifies that `EvaluateScript` may only be called on the root thread and that the core script engine is non-reentrant; background-thread calls throw an `Error`.
 - [Timer](https://pixinsight.com/developer/pcl/doc/html/classpcl_1_1Timer.html): events depend on the main-thread event loop and cannot make a script occupying the main thread asynchronous automatically.
 - `MetaProcess` describes a process, `ProcessImplementation` implements instance behavior, and `ProcessInterface` handles the UI. GUI elements are created on demand.
-- Official PJSR `Runtime`/`StarDetector` documentation confirms V8 in 1.9.4 Lockhart; V8 is not Node and does not automatically provide Node APIs or identical async semantics.
+- Official PJSR `Runtime`/`StarDetector` documentation confirms V8 in PixInsight 1.9.4+ Lockhart (with native Apple Silicon `arm64` on macOS), while PixInsight 1.9.2–1.9.3 runs SpiderMonkey 24 (ES5, Intel `x86_64` / Rosetta 2 on macOS). Neither engine is Node and neither automatically provides Node APIs or identical async semantics; Bifrost's embedded runtime and MCP PJSR helpers stay strictly ES5-compatible across all tracks.
 - [CodeSigning](https://pixinsight.com/doc/docs/CodeSigning/CodeSigning.html#lbl_module_signatures): module distribution requires a valid signature and a colocated `.xsgn` file, and binaries follow the `<Id>-pxm` naming convention.
 
 ## Not Guaranteed by Official Documentation

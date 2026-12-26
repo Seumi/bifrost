@@ -19,7 +19,12 @@ export interface RegisteredOperation {
 // Type erasure occurs only at the registration boundary; external arguments must pass through this definition's validator first.
 export function defineOperation<T>(definition: OperationDefinition<T>): RegisteredOperation {
   return {
-    ...definition,
+    name: definition.name,
+    description: definition.description,
+    argumentSchema: definition.argumentSchema,
+    validator(input: JsonObject): unknown {
+      return definition.validator(input);
+    },
     executor(args: unknown, context: DispatchContext): unknown {
       return definition.executor(args as T, context);
     }

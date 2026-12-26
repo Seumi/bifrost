@@ -1,4 +1,5 @@
 import { defineOperation } from "../operation.js";
+import { mergeObjects } from "../es5.js";
 import { describeHistory, requireHistoryIndex, requireViewId, viewIdSchema } from "../history-host.js";
 import { resolveView } from "../view-host.js";
 import { OperationError, type JsonObject } from "../types.js";
@@ -26,7 +27,7 @@ export const historyList = defineOperation<{ viewId: string; offset: number; lim
       entries.push({ containerIndex: index, processId: process.processId(), source: source.slice(0, args.sourceLimit),
         sourceIncluded: args.sourceLimit > 0, sourceTruncated: source.length > args.sourceLimit });
     }
-    return { ...describeHistory(view), scope: "view.processing", entries, totalEntries: history.length,
-      nextOffset: end < history.length ? end : null, redoEnumerated: false, containerIndexIsHistoryPosition: false };
+    return mergeObjects(describeHistory(view), { scope: "view.processing", entries, totalEntries: history.length,
+      nextOffset: end < history.length ? end : null, redoEnumerated: false, containerIndexIsHistoryPosition: false });
   }
 });

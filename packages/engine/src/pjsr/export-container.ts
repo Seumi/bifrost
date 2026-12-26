@@ -7,7 +7,8 @@ var view=View.viewById(${JSON.stringify(viewId)});
 if(!view||view.isNull) throw new Error("View not found");
 var history=view.processing,total=history.length;
 var from=${fromIndex},to=${toIndex ?? "total"};
-if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>total||from>=to)
+function isInt(n){return typeof n==="number"&&isFinite(n)&&Math.floor(n)===n;}
+if(!isInt(from)||!isInt(to)||from<0||to>total||from>=to)
   throw new Error("Invalid non-empty history slice ["+from+","+to+") of "+total);
 var name=${JSON.stringify(iconName)};
 if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("iconName must be a valid identifier");

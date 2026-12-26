@@ -2,9 +2,9 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Bifrost** (`bifrost-pixinsight`) is a dual-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting both **PixInsight 1.9.4+** and **Siril 1.4+** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
+**Bifrost** (`bifrost-pixinsight`) is a dual-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting both **PixInsight 1.9.2+** and **Siril 1.4+** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
 
-It connects **PixInsight** (via a standalone C++20 PCL native module `Bifrost-pxm` + embedded V8 PJSR engine) and **Siril** (via a zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
+It connects **PixInsight** (via a standalone C++20 PCL native module `Bifrost-pxm` + embedded ES5-compatible PJSR engine covering SpiderMonkey on 1.9.2–1.9.3 and V8 on 1.9.4+) and **Siril** (via a zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
 
 ---
 
@@ -30,7 +30,7 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
    ```
    Built MCP entrypoints: `build/unified-index.js` (PixInsight + Siril), `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only).
 3. **If PixInsight is installed**:
-   - Download the matching OS archive from `https://github.com/Seumi/bifrost/releases/latest` (`bifrost-pixinsight-windows-x64.zip`, `bifrost-pixinsight-macos-universal.zip`, or `bifrost-pixinsight-linux-x64.tar.gz`) and verify against `SHA256SUMS.txt`. *(If no release asset is published yet, fall back to [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) Option B to build from source.)*
+   - Detect the installed PixInsight version (`1.9.6+` → track `pi-1.9.6`, `1.9.4–1.9.5` → `pi-1.9.4-1.9.5`, `1.9.2–1.9.3` → `pi-1.9.2-1.9.3`), download the matching track + OS archive from `https://github.com/Seumi/bifrost/releases/latest` (e.g., `bifrost-pixinsight-<track>-windows-x64.zip`, `bifrost-pixinsight-<track>-macos-universal.zip` or `macos-x64.zip` for `1.9.2–1.9.3`, or `bifrost-pixinsight-<track>-linux-x64.tar.gz`), and verify against `SHA256SUMS.txt`. *(If no matching release asset is published yet, fall back to [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) Option B to build from source.)*
    - On **macOS only**, strip quarantine **before** signing: `xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`.
    - **Pause and ask the user** to complete the two license-bound PixInsight GUI steps (do not fabricate `.xsgn` keys):
      1. Once: **Edit → Local Signing Identity…**
@@ -78,7 +78,7 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 
 | Path | Responsibility |
 | --- | --- |
-| [`runtime/bifrost/`](runtime/bifrost/) | Self-contained C++20 PCL native module (`Bifrost-pxm`), PCL-free `core` UDS/Named Pipe IPC server (`IpcServer`), and embedded V8 PJSR protocol primitives (23 `bifrost/2` operations, 8 native C++20). |
+| [`runtime/bifrost/`](runtime/bifrost/) | Self-contained C++20 PCL native module (`Bifrost-pxm`), PCL-free `core` UDS/Named Pipe IPC server (`IpcServer`), and embedded ES5-compatible PJSR protocol primitives (23 `bifrost/2` operations, 8 native C++20). |
 | [`runtime/siril/`](runtime/siril/) | Zero-compile Siril 1.4+ Python bridge (`Bifrost_Bridge.py`, `bifrost_siril_bridge.py`) and 32-bit scientific metrics module (`siril_metrics.py`) implementing the same `bifrost/2` UDS/Named Pipe protocol for Live GUI & headless `siril-cli`. |
 | [`packages/contracts/`](packages/contracts/) | Versioned `bifrost/2` protocol types and runtime validation schemas (`@bifrost/contracts`). |
 | [`packages/engine/`](packages/engine/) | Persistent NDJSON stream IPC client, PixInsight & Siril live discovery / auto-spawn session manager, PJSR `#include` preprocessor, measurement/render/workflow builders, and verified PixInsight behavior facts (`@bifrost/engine`). |
@@ -99,13 +99,19 @@ runtime/siril       (fully independent Python sirilpy bridge)
 
 ## Quick Start
 
-### 1A. PixInsight Setup (PixInsight 1.9.4+, tested on 1.9.6)
+### 1A. PixInsight Setup (PixInsight 1.9.2+, live-tested on 1.9.6)
 
 #### Option A: Prebuilt Binary from GitHub Releases (Recommended — ~1 min, no compiler)
 
-Bifrost ships prebuilt unsigned native modules (`Bifrost-pxm.dll`, `Bifrost-pxm.dylib`, `Bifrost-pxm.so`) on [GitHub Releases](https://github.com/Seumi/bifrost/releases) so users keep **100% full capabilities** (including arbitrary PJSR `run_script` & `#include` preprocessing) and sign locally with PixInsight's official **Local Signing Identity** (bound to your own PixInsight license — zero third-party repository approval or revocation risk):
+Bifrost ships **three ABI-matched release tracks** of prebuilt unsigned native modules (`Bifrost-pxm.dll`, `Bifrost-pxm.dylib`, `Bifrost-pxm.so`) on [GitHub Releases](https://github.com/Seumi/bifrost/releases) so users across PixInsight `1.9.2 – 1.9.6+` keep **100% full capabilities** (including arbitrary PJSR `run_script` & `#include` preprocessing) and sign locally with PixInsight's official **Local Signing Identity** (bound to your own PixInsight license — zero third-party repository approval or revocation risk):
 
-1. Download and extract your platform archive from [GitHub Releases](https://github.com/Seumi/bifrost/releases) (`bifrost-pixinsight-windows-x64.zip`, `bifrost-pixinsight-macos-universal.zip`, or `bifrost-pixinsight-linux-x64.tar.gz`).
+| PixInsight Version | PCL ABI / PJSR Engine | Windows x64 | macOS | Linux x64 |
+| --- | --- | --- | --- | --- |
+| **1.9.6+** | PCL `0x0188` · V8 | `bifrost-pixinsight-pi-1.9.6-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.6-macos-universal.zip` (`arm64` + `x86_64`) | `bifrost-pixinsight-pi-1.9.6-linux-x64.tar.gz` |
+| **1.9.4 – 1.9.5** | PCL `0x0187` · V8 | `bifrost-pixinsight-pi-1.9.4-1.9.5-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.4-1.9.5-macos-universal.zip` (`arm64` + `x86_64`) | `bifrost-pixinsight-pi-1.9.4-1.9.5-linux-x64.tar.gz` |
+| **1.9.2 – 1.9.3** | PCL `0x0183` · SpiderMonkey (ES5) | `bifrost-pixinsight-pi-1.9.2-1.9.3-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.2-1.9.3-macos-x64.zip` (`x86_64` / Rosetta 2) | `bifrost-pixinsight-pi-1.9.2-1.9.3-linux-x64.tar.gz` |
+
+1. Download and extract the archive matching **your PixInsight version and OS** from [GitHub Releases](https://github.com/Seumi/bifrost/releases).
 2. *(macOS only, once)* Remove Gatekeeper quarantine before signing:
    ```bash
    xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib

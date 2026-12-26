@@ -68,7 +68,7 @@ Frequent traps (subject to updates; `facts.md` is authoritative):
 - `ImageWindow.windowById(id)` may return `null` or a null wrapper—check both; named enum constants may be `undefined` in a bare execution environment, so use numeric values.
 - For long scripts: write to a file first, then `File.readTextFile` + `eval`; directive lines starting with `#` break `eval`'d code.
 - Overwriting an existing file with `save_image` requires `overwrite:true`; after installing or updating and registering the Bifrost module, restart PixInsight for it to become visible.
-- `run_script` returns the last expression's value, not console output.
+- `run_script` returns the last expression's value, not console output. When targeting PixInsight `1.9.2–1.9.3` (SpiderMonkey 24), write ES5 PJSR (`var`, `function`, no arrow functions/template literals/`Set`/`Map`/`includes`); PixInsight `1.9.4+` runs V8 (ES6+).
 
 ## Operational and Fact Boundaries
 

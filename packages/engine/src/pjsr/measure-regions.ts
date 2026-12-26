@@ -5,6 +5,8 @@ export function regionsScript(viewIds: string[], regions: MeasurementRegion[], t
   return `(function(){
 var ids=${JSON.stringify(viewIds)},regions=${JSON.stringify(regions)},budget=${targetSamples};
 function getView(id){var v=View.viewById(id);if(!v||v.isNull)throw new Error("View not found: "+id);return v;}
+function isFin(x){return typeof x==="number"&&isFinite(x);}
+function isInt(x){return isFin(x)&&Math.floor(x)===x;}
 var views=ids.map(getView),W=views[0].image.width,H=views[0].image.height;
 var maskId=${JSON.stringify(maskViewId ?? null)},mask=maskId?getView(maskId):null;
 views.concat(mask?[mask]:[]).forEach(function(v){if(v.image.width!==W||v.image.height!==H)throw new Error("Region comparison requires matching image dimensions");});
@@ -20,7 +22,7 @@ function summarize(a){
 var result=[];
 for(var ri=0;ri<regions.length;++ri){
   var region=regions[ri],r=region.rect;
-  if(r.some(function(x){return !Number.isInteger(x);})||r[0]<0||r[1]<0||r[2]>W||r[3]>H||r[0]>=r[2]||r[1]>=r[3])throw new Error("Invalid region: "+region.name);
+  if(r.some(function(x){return !isInt(x);})||r[0]<0||r[1]<0||r[2]>W||r[3]>H||r[0]>=r[2]||r[1]>=r[3])throw new Error("Invalid region: "+region.name);
   var stride=Math.max(1,Math.ceil(Math.sqrt((r[2]-r[0])*(r[3]-r[1])/budget)));
   var measured=[];
   for(var vi=0;vi<views.length;++vi){
@@ -30,7 +32,7 @@ for(var ri=0;ri<regions.length;++ri){
     function luminance(x,y){var s=0,n=im.isColor?3:1;for(var k=0;k<n;++k)s+=im.sample(x,y,k);return s/n;}
     for(var y=r[1];y<r[3];y+=stride)for(var x=r[0];x<r[2];x+=stride){
       ++total;var values=[];for(var c=0;c<channels.length;++c)values.push(im.sample(x,y,c));
-      if(values.some(function(value){return !Number.isFinite(value);})){++invalid;continue;}
+      if(values.some(function(value){return !isFin(value);})){++invalid;continue;}
       var nominal=values.slice(0,im.isColor?3:1);
       var hi=Math.max.apply(null,nominal),lo=Math.min.apply(null,nominal);
       if(hi>=1)++clipped;if(lo<=0)++black;
@@ -38,8 +40,8 @@ for(var ri=0;ri<regions.length;++ri){
       var l=nominal.reduce(function(sum,value){return sum+value;},0)/nominal.length;lum.push(l);
       if(im.isColor&&hi>0)saturation.push((hi-lo)/hi);
       for(var di=0;di<offsets.length;++di){var d=offsets[di];
-        if(x+d<r[2]){var neighbor=luminance(x+d,y);if(Number.isFinite(neighbor))detail[di].push(Math.abs(l-neighbor));}
-        if(y+d<r[3]){var neighbor=luminance(x,y+d);if(Number.isFinite(neighbor))detail[di].push(Math.abs(l-neighbor));}
+        if(x+d<r[2]){var neighbor=luminance(x+d,y);if(isFin(neighbor))detail[di].push(Math.abs(l-neighbor));}
+        if(y+d<r[3]){var neighbor=luminance(x,y+d);if(isFin(neighbor))detail[di].push(Math.abs(l-neighbor));}
       }
     }
     var stats=summarize(lum),baseline=measured.length?measured[0].luminance:null;
@@ -53,7 +55,7 @@ for(var ri=0;ri<regions.length;++ri){
   }
   var maskStats=null;
   if(mask){var values=[],positive=0,maskInvalid=0;
-    for(var y=r[1];y<r[3];y+=stride)for(var x=r[0];x<r[2];x+=stride){var m=mask.image.sample(x,y,0);if(!Number.isFinite(m)){++maskInvalid;continue;}values.push(m);if(m>0)++positive;}
+    for(var y=r[1];y<r[3];y+=stride)for(var x=r[0];x<r[2];x+=stride){var m=mask.image.sample(x,y,0);if(!isFin(m)){++maskInvalid;continue;}values.push(m);if(m>0)++positive;}
     maskStats={source:identity(mask),statistics:summarize(values),invalidSamples:maskInvalid,positiveFraction:values.length?positive/values.length:null};
   }
   result.push({name:region.name,rect:r,stride:stride,views:measured,mask:maskStats});

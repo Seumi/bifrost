@@ -23,6 +23,7 @@ import {
   nativeProcessCatalog,
   nativeProcessMetadata,
 } from "./commands/native-ops.js";
+import { findItem } from "./es5.js";
 import type { RegisteredOperation } from "./operation.js";
 
 export const registry: readonly RegisteredOperation[] = [
@@ -34,5 +35,5 @@ export const registry: readonly RegisteredOperation[] = [
 ];
 
 export function getOperation(name: string): RegisteredOperation | undefined {
-  return registry.find((operation) => operation.name === name);
+  return findItem(registry, (operation) => operation.name === name);
 }

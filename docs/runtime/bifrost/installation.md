@@ -13,11 +13,13 @@ PixInsight requires every native module binary to carry a colocated `.xsgn` digi
 
 ### 1. Download and Verify
 
-Download your platform archive from [GitHub Releases](https://github.com/Seumi/bifrost/releases) and extract it:
+Because PixInsight's PCL ABI changed across `1.9.2–1.9.3`, `1.9.4–1.9.5`, and `1.9.6+` (and `1.9.2–1.9.3` on macOS is Intel `x86_64` / Rosetta 2 with SpiderMonkey 24 ES5 PJSR, while `1.9.4+` uses V8 + Apple Silicon `arm64`), download the archive matching **both your PixInsight version track and OS** from [GitHub Releases](https://github.com/Seumi/bifrost/releases) and extract it:
 
-- **Windows x64**: `bifrost-pixinsight-windows-x64.zip` (`Bifrost-pxm.dll`)
-- **macOS Universal (`arm64` + `x86_64`)**: `bifrost-pixinsight-macos-universal.zip` (`Bifrost-pxm.dylib`)
-- **Linux x64**: `bifrost-pixinsight-linux-x64.tar.gz` (`Bifrost-pxm.so`)
+| PixInsight Version | PCL ABI / PJSR Engine | Windows x64 (`Bifrost-pxm.dll`) | macOS (`Bifrost-pxm.dylib`) | Linux x64 (`Bifrost-pxm.so`) |
+| --- | --- | --- | --- | --- |
+| **1.9.6+** | PCL `0x0188` · V8 | `bifrost-pixinsight-pi-1.9.6-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.6-macos-universal.zip` (`arm64` + `x86_64`) | `bifrost-pixinsight-pi-1.9.6-linux-x64.tar.gz` |
+| **1.9.4 – 1.9.5** | PCL `0x0187` · V8 | `bifrost-pixinsight-pi-1.9.4-1.9.5-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.4-1.9.5-macos-universal.zip` (`arm64` + `x86_64`) | `bifrost-pixinsight-pi-1.9.4-1.9.5-linux-x64.tar.gz` |
+| **1.9.2 – 1.9.3** | PCL `0x0183` · SpiderMonkey (ES5) | `bifrost-pixinsight-pi-1.9.2-1.9.3-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.2-1.9.3-macos-x64.zip` (`x86_64` / Rosetta 2) | `bifrost-pixinsight-pi-1.9.2-1.9.3-linux-x64.tar.gz` |
 
 Optionally verify integrity against `SHA256SUMS.txt` included in the archive (and on the Release page).
 
@@ -79,8 +81,8 @@ When a new GitHub Release ships:
 
 ```bash
 npm run bifrost:version   # Sync version lock after editing runtime/bifrost/
-npm run bifrost:build     # Build native module (universal arm64 + x86_64 on macOS)
-npm run bifrost:package   # Stage release package under runtime/bifrost/build/release/
+npm run bifrost:build     # Build native module (macOS defaults to universal arm64 + x86_64; set BIFROST_DARWIN_ARCHES=x86_64 for PI 1.9.2–1.9.3)
+npm run bifrost:package   # Stage release package under runtime/bifrost/build/release/ (pass --pi-track <track> for version-tagged archives)
 ```
 
 - For local developer CLI signing & installation (when you already have an exported local signing key file):

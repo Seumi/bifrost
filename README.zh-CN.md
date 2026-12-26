@@ -2,9 +2,9 @@
 
 [English](README.md) | 简体中文
 
-**Bifrost**（`bifrost-pixinsight`）是一个同时支持 **PixInsight 1.9.4+** 与 **Siril 1.4+** 的双引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
+**Bifrost**（`bifrost-pixinsight`）是一个同时支持 **PixInsight 1.9.2+** 与 **Siril 1.4+** 的双引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
 
-它可将 **PixInsight**（独立 C++20 PCL 原生模块 `Bifrost-pxm` + 嵌入式 V8 PJSR 引擎）与 **Siril**（免编译 `sirilpy` 实时 GUI 桥接或自动拉起的无头 `siril-cli` 工作进程）直接连接到 **Antigravity**、**Claude Code / Desktop**、**Cursor**、**Codex** 等 AI Agent。
+它可将 **PixInsight**（独立 C++20 PCL 原生模块 `Bifrost-pxm` + 嵌入式纯 ES5 兼容 PJSR 引擎，同时覆盖 1.9.2–1.9.3 SpiderMonkey 与 1.9.4+ V8）与 **Siril**（免编译 `sirilpy` 实时 GUI 桥接或自动拉起的无头 `siril-cli` 工作进程）直接连接到 **Antigravity**、**Claude Code / Desktop**、**Cursor**、**Codex** 等 AI Agent。
 
 ---
 
@@ -30,7 +30,7 @@
    ```
    产出三个 MCP 入口：`build/unified-index.js`（双引擎统一入口）、`build/index.js`（仅 PixInsight）、`build/siril-index.js`（仅 Siril）。
 3. **如已安装 PixInsight**：
-   - 从 `https://github.com/Seumi/bifrost/releases/latest` 下载匹配平台的预编译包（`bifrost-pixinsight-windows-x64.zip`、`bifrost-pixinsight-macos-universal.zip` 或 `bifrost-pixinsight-linux-x64.tar.gz`），并按 `SHA256SUMS.txt` 校验。*（如尚未发布 Release，则按 [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) 方式 B 从源码构建。）*
+   - 先识别本机 PixInsight 版本（`1.9.6+` 对应 `pi-1.9.6`，`1.9.4–1.9.5` 对应 `pi-1.9.4-1.9.5`，`1.9.2–1.9.3` 对应 `pi-1.9.2-1.9.3`），从 `https://github.com/Seumi/bifrost/releases/latest` 下载匹配版本轨道与平台的预编译包（`bifrost-pixinsight-<轨道>-windows-x64.zip`、`macos-universal.zip` / `1.9.2–1.9.3` 用 `macos-x64.zip`，或 `linux-x64.tar.gz`），并按 `SHA256SUMS.txt` 校验。*（如尚无对应 Release 资产，则按 [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) 方式 B 从源码构建。）*
    - **仅 macOS**：在签名之前先移除隔离属性：`xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`。
    - **暂停并引导用户**在 PixInsight GUI 中完成两步绑定许可证的签名操作（Agent 严禁伪造 `.xsgn` 密钥）：
      1. 首次一次：**Edit → Local Signing Identity…**
@@ -78,7 +78,7 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| [`runtime/bifrost/`](runtime/bifrost/) | 独立的 C++20 PCL 原生模块（`Bifrost-pxm`）、不依赖 PCL 的 `core` UDS/Named Pipe IPC 服务端（`IpcServer`），以及嵌入式 V8 PJSR 协议原语（23 项 `bifrost/2` 操作，含 8 项原生 C++20 操作）。 |
+| [`runtime/bifrost/`](runtime/bifrost/) | 独立的 C++20 PCL 原生模块（`Bifrost-pxm`）、不依赖 PCL 的 `core` UDS/Named Pipe IPC 服务端（`IpcServer`），以及嵌入式纯 ES5 兼容 PJSR 协议原语（23 项 `bifrost/2` 操作，含 8 项原生 C++20 操作）。 |
 | [`runtime/siril/`](runtime/siril/) | 免编译 Siril 1.4+ Python 桥接（`Bifrost_Bridge.py`、`bifrost_siril_bridge.py`）与 32-bit 科学测量模块（`siril_metrics.py`），以同一套 `bifrost/2` UDS/Named Pipe 协议同时支撑实时 GUI 与无头 `siril-cli`。 |
 | [`packages/contracts/`](packages/contracts/) | 版本化 `bifrost/2` 协议类型与运行时校验 Schema（`@bifrost/contracts`）。 |
 | [`packages/engine/`](packages/engine/) | 持久化 NDJSON 流式 IPC 客户端、PixInsight & Siril 实例探测与无头自动拉起管理器、PJSR `#include` 预处理器、测量/渲染/工作流构建器，以及经实证的 PixInsight 行为事实库（`@bifrost/engine`）。 |
@@ -99,13 +99,19 @@ runtime/siril       (完全独立的 Python sirilpy 桥接)
 
 ## 快速开始
 
-### 1A. PixInsight 环境安装（需 PixInsight 1.9.4+，已在 1.9.6 实测）
+### 1A. PixInsight 环境安装（支持 PixInsight 1.9.2+，已在 1.9.6 实机验证）
 
 #### 方式 A：下载 GitHub Releases 预编译二进制（推荐 —— 约 1 分钟，无需编译器）
 
-Bifrost 在 [GitHub Releases](https://github.com/Seumi/bifrost/releases) 提供三平台预编译的未签名原生模块（`Bifrost-pxm.dll`、`Bifrost-pxm.dylib`、`Bifrost-pxm.so`），既保留 **100% 完整能力**（含任意 PJSR `run_script` 与 `#include` 预处理），又可通过 PixInsight 官方内置的 **Local Signing Identity**（绑定用户本人的 PixInsight 许可证，无第三方审核限制或远程吊销风险）在本地完成签名：
+由于 PixInsight 在 `1.9.2–1.9.3`、`1.9.4–1.9.5` 与 `1.9.6+` 之间存在 PCL ABI 变更，Bifrost 在 [GitHub Releases](https://github.com/Seumi/bifrost/releases) 提供**三轨道 × 三平台**预编译未签名原生模块（`Bifrost-pxm.dll`、`Bifrost-pxm.dylib`、`Bifrost-pxm.so`），既保留 **100% 完整能力**（含任意 PJSR `run_script` 与 `#include` 预处理），又可通过 PixInsight 官方内置的 **Local Signing Identity**（绑定用户本人的 PixInsight 许可证，无第三方审核限制或远程吊销风险）在本地完成签名：
 
-1. 前往 [GitHub Releases](https://github.com/Seumi/bifrost/releases) 下载并解压对应平台的压缩包（`bifrost-pixinsight-windows-x64.zip`、`bifrost-pixinsight-macos-universal.zip` 或 `bifrost-pixinsight-linux-x64.tar.gz`）。
+| PixInsight 版本 | PCL ABI / PJSR 引擎 | Windows x64 | macOS | Linux x64 |
+| --- | --- | --- | --- | --- |
+| **1.9.6+** | PCL `0x0188` · V8 | `bifrost-pixinsight-pi-1.9.6-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.6-macos-universal.zip`（`arm64` + `x86_64`） | `bifrost-pixinsight-pi-1.9.6-linux-x64.tar.gz` |
+| **1.9.4 – 1.9.5** | PCL `0x0187` · V8 | `bifrost-pixinsight-pi-1.9.4-1.9.5-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.4-1.9.5-macos-universal.zip`（`arm64` + `x86_64`） | `bifrost-pixinsight-pi-1.9.4-1.9.5-linux-x64.tar.gz` |
+| **1.9.2 – 1.9.3** | PCL `0x0183` · SpiderMonkey（ES5） | `bifrost-pixinsight-pi-1.9.2-1.9.3-windows-x64.zip` | `bifrost-pixinsight-pi-1.9.2-1.9.3-macos-x64.zip`（`x86_64` / Rosetta 2） | `bifrost-pixinsight-pi-1.9.2-1.9.3-linux-x64.tar.gz` |
+
+1. 前往 [GitHub Releases](https://github.com/Seumi/bifrost/releases) 下载并解压匹配**你当前 PixInsight 版本与操作系统**的压缩包。
 2. *（仅 macOS，首次执行一次）* 在签名之前先移除 Gatekeeper 隔离属性：
    ```bash
    xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib

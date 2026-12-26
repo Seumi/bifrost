@@ -38,7 +38,7 @@ export async function buildModule(config = resolveConfig()) {
     run(config.cmake, args, { env });
     run(config.cmake, ["--build", slice.buildRoot, "--config", "Release"], { env });
   }
-  if (config.platform === "darwin") {
+  if (config.platform === "darwin" && config.slices.length > 1) {
     run("lipo", ["-create", ...config.slices.map((slice) => path.join(slice.buildRoot, config.moduleFile)), "-output", config.modulePath], { env });
   } else {
     fs.copyFileSync(path.join(config.slices[0].buildRoot, config.moduleFile), config.modulePath);

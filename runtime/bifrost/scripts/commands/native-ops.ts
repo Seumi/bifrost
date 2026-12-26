@@ -1,4 +1,5 @@
 import { defineOperation } from "../operation.js";
+import { contains, isFiniteNumber, isIntegerNumber, truncNumber } from "../es5.js";
 import { OperationError, type JsonObject } from "../types.js";
 import { hasOwnKey, isRecord, rejectUnknownKeys, requireString } from "../validators.js";
 import { validateProcessId } from "../process-host.js";
@@ -17,30 +18,30 @@ function optionalBool(value: unknown, label: string, fallback: boolean): boolean
 
 function optionalInt(value: unknown, label: string, min: number, max: number, fallback: number): number {
   if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
+  if (!isIntegerNumber(value) || value < min || value > max)
     throw new OperationError("INVALID_ARGUMENTS", `${label} must be an integer in [${min}, ${max}]`);
   return value;
 }
 
 function optionalNum(value: unknown, label: string, min: number, max: number, fallback: number): number {
   if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max)
+  if (!isFiniteNumber(value) || value < min || value > max)
     throw new OperationError("INVALID_ARGUMENTS", `${label} must be a number in [${min}, ${max}]`);
   return value;
 }
 
 function optionalRect(value: unknown, label: string): [number, number, number, number] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length !== 4 || value.some((n) => typeof n !== "number" || !Number.isFinite(n)))
+  if (!Array.isArray(value) || value.length !== 4 || value.some((n) => !isFiniteNumber(n)))
     throw new OperationError("INVALID_ARGUMENTS", `${label} must be [x0, y0, x1, y1]`);
-  return [Math.trunc(value[0] as number), Math.trunc(value[1] as number), Math.trunc(value[2] as number), Math.trunc(value[3] as number)];
+  return [truncNumber(value[0] as number), truncNumber(value[1] as number), truncNumber(value[2] as number), truncNumber(value[3] as number)];
 }
 
 function nativeUnavailable(name: string): never {
   throw new OperationError("NATIVE_HOST_REQUIRED", `${name} requires the native C++ PCL Bifrost host`);
 }
 
-export const NATIVE_OPERATION_NAMES = new Set([
+export const NATIVE_OPERATION_NAMES: readonly string[] = [
   "native.process.catalog",
   "native.process.metadata",
   "native.image.psf",
@@ -49,7 +50,7 @@ export const NATIVE_OPERATION_NAMES = new Set([
   "native.image.render",
   "native.image.gradient",
   "native.image.neutrality",
-]);
+];
 
 export const nativeProcessCatalog = defineOperation<{ category?: string | undefined; query?: string | undefined; includeDescriptions: boolean }>({
   name: "native.process.catalog",
@@ -115,7 +116,7 @@ export const nativeImagePsf = defineOperation<{
     const viewId = requireString(input["viewId"], "arguments.viewId");
     if (!viewId) throw new OperationError("INVALID_ARGUMENTS", "arguments.viewId must be non-empty");
     const psfType = optionalString(input["psfType"], "arguments.psfType") ?? "moffat4";
-    if (!["moffat", "moffat4", "moffat25", "gaussian"].includes(psfType))
+    if (!contains(["moffat", "moffat4", "moffat25", "gaussian"], psfType))
       throw new OperationError("INVALID_ARGUMENTS", "arguments.psfType must be moffat, moffat4, moffat25 or gaussian");
     return {
       viewId,
@@ -175,22 +176,24 @@ export const nativeImageWcs = defineOperation<{
     if (!viewId) throw new OperationError("INVALID_ARGUMENTS", "arguments.viewId must be non-empty");
     const pixelPoints: Array<{ x: number; y: number }> = [];
     if (hasOwnKey(input, "pixelPoints") && input["pixelPoints"] !== undefined) {
-      if (!Array.isArray(input["pixelPoints"]) || input["pixelPoints"].length > 100)
+      const rawPixelPoints = input["pixelPoints"];
+      if (!Array.isArray(rawPixelPoints) || rawPixelPoints.length > 100)
         throw new OperationError("INVALID_ARGUMENTS", "arguments.pixelPoints must be an array of at most 100 points");
-      for (const item of input["pixelPoints"]) {
-        if (!isRecord(item) || typeof item["x"] !== "number" || typeof item["y"] !== "number" ||
-            !Number.isFinite(item["x"]) || !Number.isFinite(item["y"]))
+      for (let index = 0; index < rawPixelPoints.length; index += 1) {
+        const item = rawPixelPoints[index];
+        if (!isRecord(item) || !isFiniteNumber(item["x"]) || !isFiniteNumber(item["y"]))
           throw new OperationError("INVALID_ARGUMENTS", "each pixelPoint requires finite numeric x and y");
         pixelPoints.push({ x: item["x"], y: item["y"] });
       }
     }
     const celestialPoints: Array<{ ra: number; dec: number }> = [];
     if (hasOwnKey(input, "celestialPoints") && input["celestialPoints"] !== undefined) {
-      if (!Array.isArray(input["celestialPoints"]) || input["celestialPoints"].length > 100)
+      const rawCelestialPoints = input["celestialPoints"];
+      if (!Array.isArray(rawCelestialPoints) || rawCelestialPoints.length > 100)
         throw new OperationError("INVALID_ARGUMENTS", "arguments.celestialPoints must be an array of at most 100 points");
-      for (const item of input["celestialPoints"]) {
-        if (!isRecord(item) || typeof item["ra"] !== "number" || typeof item["dec"] !== "number" ||
-            !Number.isFinite(item["ra"]) || !Number.isFinite(item["dec"]))
+      for (let index = 0; index < rawCelestialPoints.length; index += 1) {
+        const item = rawCelestialPoints[index];
+        if (!isRecord(item) || !isFiniteNumber(item["ra"]) || !isFiniteNumber(item["dec"]))
           throw new OperationError("INVALID_ARGUMENTS", "each celestialPoint requires finite numeric ra and dec (degrees)");
         celestialPoints.push({ ra: item["ra"], dec: item["dec"] });
       }
@@ -290,7 +293,7 @@ export const nativeImageNeutrality = defineOperation<{
     if (mode !== "linear" && mode !== "poststretch")
       throw new OperationError("INVALID_ARGUMENTS", "arguments.mode must be 'linear' or 'poststretch'");
     const signalChannel = optionalString(input["signalChannel"], "arguments.signalChannel") ?? "R";
-    if (!["R", "G", "B"].includes(signalChannel))
+    if (!contains(["R", "G", "B"], signalChannel))
       throw new OperationError("INVALID_ARGUMENTS", "arguments.signalChannel must be R, G or B");
     return {
       viewId,

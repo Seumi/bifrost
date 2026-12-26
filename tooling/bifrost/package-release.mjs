@@ -9,14 +9,29 @@ import { run as defaultRun } from "./toolchain.mjs";
 
 const sha256File = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
-export function platformReleaseTag(platform, arch = process.arch) {
+export const PI_TRACKS = {
+  "pi-1.9.6": { label: "PixInsight 1.9.6+", pclApi: "0x0188", jsEngine: "V8 (ES6+)" },
+  "pi-1.9.4-1.9.5": { label: "PixInsight 1.9.4 – 1.9.5", pclApi: "0x0187", jsEngine: "V8 (ES6+)" },
+  "pi-1.9.2-1.9.3": { label: "PixInsight 1.9.2 – 1.9.3", pclApi: "0x0183", jsEngine: "SpiderMonkey 24 (ES5)" },
+};
+
+export function platformReleaseTag(platform, arch = process.arch, architectures) {
   if (platform === "win32") return "windows-x64";
-  if (platform === "darwin") return "macos-universal";
+  if (platform === "darwin") {
+    if (Array.isArray(architectures) && architectures.length === 1) {
+      if (architectures[0] === "x86_64" || architectures[0] === "x64") return "macos-x64";
+      if (architectures[0] === "arm64") return "macos-arm64";
+    }
+    return "macos-universal";
+  }
   if (platform === "linux") return arch === "arm64" ? "linux-arm64" : "linux-x64";
   throw new Error(`Unsupported release platform: ${platform}`);
 }
 
-export function renderInstallGuide({ platform, moduleFile, version, binarySha256 }) {
+export function renderInstallGuide({ platform, moduleFile, version, binarySha256, platformTag, piTrack, piVersions, pclRef }) {
+  const resolvedTag = platformTag || platformReleaseTag(platform);
+  const trackMeta = piTrack ? PI_TRACKS[piTrack] : undefined;
+  const targetLabel = piVersions || trackMeta?.label;
   const targetDir = platform === "win32"
     ? "C:\\Program Files\\PixInsight\\bin\\"
     : platform === "darwin"
@@ -29,16 +44,28 @@ export function renderInstallGuide({ platform, moduleFile, version, binarySha256
         `   xattr -dr com.apple.quarantine ./${moduleFile}`,
         "   (The .dylib already carries an ad-hoc Mach-O signature; do NOT re-run",
         "   macOS codesign after PixInsight generates Bifrost-pxm.xsgn.)",
+        ...(resolvedTag === "macos-x64"
+          ? [
+              "   Note: PixInsight 1.9.2–1.9.3 on macOS is Intel x86_64 only (runs under",
+              "   Rosetta 2 on Apple Silicon Macs); this build provides the matching x86_64 slice.",
+            ]
+          : []),
         "",
       ]
     : [];
 
+  const targetMetadataLines = [
+    ...(targetLabel ? [`Target:  ${targetLabel}${trackMeta ? ` (PCL API ${trackMeta.pclApi}, PJSR ${trackMeta.jsEngine})` : ""}`] : []),
+    ...(pclRef ? [`PCL Ref: ${pclRef}`] : []),
+  ];
+
   return [
-    `Bifrost PixInsight ${version} — Prebuilt Module (${platformReleaseTag(platform)})`,
+    `Bifrost PixInsight ${version} — Prebuilt Module (${piTrack ? `${piTrack} / ` : ""}${resolvedTag})`,
     "======================================================================",
     "",
     `File:    ${moduleFile}`,
     `SHA-256: ${binarySha256}`,
+    ...targetMetadataLines,
     "",
     "Why sign locally?",
     "PixInsight requires every native C++ module to have a colocated .xsgn",
@@ -84,6 +111,9 @@ export function packageBuiltModule({
   outDir = path.join(config.buildRoot, "release"),
   run = defaultRun,
   verifySource = true,
+  piTrack,
+  piVersions,
+  pclRef,
 } = {}) {
   const stat = fs.lstatSync(config.modulePath);
   if (!stat.isFile() || stat.isSymbolicLink()) {
@@ -108,16 +138,23 @@ export function packageBuiltModule({
   }
 
   const binarySha256 = sha256File(config.modulePath);
+  const tag = platformReleaseTag(config.platform, process.arch, buildInfo.architectures);
+  const resolvedTrack = piTrack || undefined;
+  const resolvedVersions = piVersions || (resolvedTrack && PI_TRACKS[resolvedTrack]?.label) || undefined;
+  const resolvedPclRef = pclRef || undefined;
   const updatedInfo = {
     ...buildInfo,
     binarySha256,
-    platform: platformReleaseTag(config.platform),
+    platform: tag,
+    ...(resolvedTrack ? { piTrack: resolvedTrack } : {}),
+    ...(resolvedVersions ? { piVersions: resolvedVersions } : {}),
+    ...(resolvedPclRef ? { pclRef: resolvedPclRef } : {}),
     signedBy: "unsigned-sign-with-pixinsight-local-identity",
   };
   fs.writeFileSync(buildInfoPath, `${JSON.stringify(updatedInfo, null, 2)}\n`);
 
-  const tag = platformReleaseTag(config.platform);
-  const stageDir = path.join(outDir, `bifrost-pixinsight-${tag}`);
+  const archiveBase = resolvedTrack ? `bifrost-pixinsight-${resolvedTrack}-${tag}` : `bifrost-pixinsight-${tag}`;
+  const stageDir = path.join(outDir, archiveBase);
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
@@ -129,14 +166,20 @@ export function packageBuiltModule({
     path.join(stageDir, "INSTALL.txt"),
     renderInstallGuide({
       platform: config.platform,
+      platformTag: tag,
       moduleFile: config.moduleFile,
       version: updatedInfo.version || "0.2.0",
       binarySha256,
+      piTrack: resolvedTrack,
+      piVersions: resolvedVersions,
+      pclRef: resolvedPclRef,
     }),
   );
 
   return {
     tag,
+    archiveBase,
+    piTrack: resolvedTrack,
     stageDir,
     moduleFile: config.moduleFile,
     binarySha256,
@@ -144,14 +187,25 @@ export function packageBuiltModule({
   };
 }
 
+function readCliOption(argv, flag) {
+  const index = argv.indexOf(flag);
+  return index !== -1 && argv[index + 1] ? argv[index + 1] : undefined;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const outArgIndex = process.argv.indexOf("--out");
-    const outDir = outArgIndex !== -1 && process.argv[outArgIndex + 1]
-      ? path.resolve(process.argv[outArgIndex + 1])
-      : undefined;
-    const result = packageBuiltModule({ ...(outDir ? { outDir } : {}) });
-    console.log(`Packaged ${result.tag}: ${result.stageDir}`);
+    const outArg = readCliOption(process.argv, "--out");
+    const outDir = outArg ? path.resolve(outArg) : undefined;
+    const piTrack = readCliOption(process.argv, "--pi-track") || process.env.BIFROST_PI_TRACK;
+    const piVersions = readCliOption(process.argv, "--pi-versions") || process.env.BIFROST_PI_VERSIONS;
+    const pclRef = readCliOption(process.argv, "--pcl-ref") || process.env.PCL_SHA;
+    const result = packageBuiltModule({
+      ...(outDir ? { outDir } : {}),
+      ...(piTrack ? { piTrack } : {}),
+      ...(piVersions ? { piVersions } : {}),
+      ...(pclRef ? { pclRef } : {}),
+    });
+    console.log(`Packaged ${result.archiveBase}: ${result.stageDir}`);
     console.log(`SHA256 (${result.moduleFile}): ${result.binarySha256}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -180,7 +180,7 @@ Harvested from the pre-v2 KB (git 4786a13) 2026-07-28.
   `image.selectedChannel = c` first and call with no arguments, then `resetChannelSelection()`.
 - Re-fetch `win.mainView.image` after executing any process on a view — a previously cached `Image` handle
   can throw `Image.sample(): Invalid image instance.` on subsequent reads.
-- `#` directive lines BREAK eval'd code, strip them. PI 1.9.4 = V8/ES6.
+- `#` directive lines BREAK eval'd code, strip them. PI 1.9.2–1.9.3 = SpiderMonkey 24 (ES5 only for `run_script`); PI 1.9.4+ = V8 (ES6+).
 - `File.size()` missing, use `new FileInfo(path).size`. Have: `File.readLines/writeTextFile/
   exists/createDirectory(path,true)`, `searchDirectory(dir+'/*.ext')`. No `DataType_ByteArray`.
 - `new ImageWindow(w, h, ...)` throws on Image.width/height passed directly, inject literal

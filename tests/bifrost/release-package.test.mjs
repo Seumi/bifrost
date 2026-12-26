@@ -13,6 +13,9 @@ import {
 test("platformReleaseTag maps supported platforms deterministically", () => {
   assert.equal(platformReleaseTag("win32", "x64"), "windows-x64");
   assert.equal(platformReleaseTag("darwin", "arm64"), "macos-universal");
+  assert.equal(platformReleaseTag("darwin", "arm64", ["x86_64", "arm64"]), "macos-universal");
+  assert.equal(platformReleaseTag("darwin", "arm64", ["x86_64"]), "macos-x64");
+  assert.equal(platformReleaseTag("darwin", "arm64", ["arm64"]), "macos-arm64");
   assert.equal(platformReleaseTag("linux", "x64"), "linux-x64");
   assert.equal(platformReleaseTag("linux", "arm64"), "linux-arm64");
   assert.throws(() => platformReleaseTag("freebsd"), /Unsupported release platform/);
@@ -102,4 +105,44 @@ test("packageBuiltModule stages binary, SHA256SUMS, INSTALL.txt and ad-hoc signs
   const installTxt = fs.readFileSync(path.join(res.stageDir, "INSTALL.txt"), "utf8");
   assert.match(installTxt, new RegExp(expectedHash));
   assert.match(installTxt, /Local Signing Identity/);
+});
+
+test("packageBuiltModule supports multi-track PI naming and single-arch macOS x64", (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bifrost-pkg-track-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const buildRoot = path.join(tmp, "build");
+  fs.mkdirSync(buildRoot, { recursive: true });
+  const modulePath = path.join(buildRoot, "Bifrost-pxm.dylib");
+  fs.writeFileSync(modulePath, "x64-dylib-bytes");
+  fs.writeFileSync(
+    path.join(buildRoot, "build-info.json"),
+    JSON.stringify({
+      moduleFile: "Bifrost-pxm.dylib",
+      version: "0.2.0.8",
+      architectures: ["x86_64"],
+      sourceDigest: "ignored",
+      binarySha256: "stale",
+    }),
+  );
+
+  const res = packageBuiltModule({
+    config: { platform: "darwin", buildRoot, moduleFile: "Bifrost-pxm.dylib", modulePath },
+    outDir: path.join(tmp, "release"),
+    verifySource: false,
+    piTrack: "pi-1.9.2-1.9.3",
+    pclRef: "61a604bd5700c867ccf7db2757359296f27f86cb",
+    run: () => {},
+  });
+
+  assert.equal(res.tag, "macos-x64");
+  assert.equal(res.archiveBase, "bifrost-pixinsight-pi-1.9.2-1.9.3-macos-x64");
+  assert.equal(path.basename(res.stageDir), "bifrost-pixinsight-pi-1.9.2-1.9.3-macos-x64");
+  const stagedInfo = JSON.parse(fs.readFileSync(path.join(res.stageDir, "build-info.json"), "utf8"));
+  assert.equal(stagedInfo.piTrack, "pi-1.9.2-1.9.3");
+  assert.equal(stagedInfo.piVersions, "PixInsight 1.9.2 – 1.9.3");
+  assert.equal(stagedInfo.pclRef, "61a604bd5700c867ccf7db2757359296f27f86cb");
+  const installTxt = fs.readFileSync(path.join(res.stageDir, "INSTALL.txt"), "utf8");
+  assert.match(installTxt, /PixInsight 1\.9\.2 – 1\.9\.3/);
+  assert.match(installTxt, /Rosetta 2/);
 });
