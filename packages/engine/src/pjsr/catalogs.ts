@@ -397,6 +397,7 @@ export function queryFieldObjectsScript(options: QueryFieldObjectsOptions): stri
         RS.xSize = scale; RS.ySize = scale;
         RS.mode = Resample.RelativeDimensions;
         RS.interpolation = Resample.Auto;
+        RS.noGUIMessages = true;
         RS.executeOn(tw.mainView, false);
       }
       var bmp = tw.mainView.image.render();

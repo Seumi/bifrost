@@ -140,6 +140,7 @@ export function renderScript(
     if (dsf > 1) {
       var IR = new IntegerResample;
       IR.zoomFactor = -dsf;
+      IR.noGUIMessages = true;
       if (IR.executeOn(tv, false) === false) throw new Error("IntegerResample failed");
     } else if (maxE > 0) {
       var longEdge = Math.max(tv.image.width, tv.image.height);
@@ -150,6 +151,7 @@ export function renderScript(
         RS.ySize = scale;
         RS.mode = Resample.RelativeDimensions;
         RS.interpolation = Resample.Auto;
+        RS.noGUIMessages = true;
         if (RS.executeOn(tv, false) === false) throw new Error("Resample failed");
       }
     }

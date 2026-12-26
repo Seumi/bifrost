@@ -7,8 +7,9 @@ import { spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { preprocessPjsrSource } from "../packages/engine/dist/pjsr/scripts.js";
-import { exportDeliverableScript, cropPadWcsScript, renderCompareScript } from "../packages/engine/dist/pjsr/advanced.js";
-import { manageWindowsScript, cloneImageScript } from "../packages/engine/dist/pjsr/workspace.js";
+import { exportDeliverableScript, cropPadWcsScript, renderCompareScript, processIconsScript } from "../packages/engine/dist/pjsr/advanced.js";
+import { manageWindowsScript, cloneImageScript, pipelineScript } from "../packages/engine/dist/pjsr/workspace.js";
+import { renderScript } from "../packages/engine/dist/pjsr/render.js";
 import { noiseSpectrumScript, colorSpectrumScript } from "../packages/engine/dist/pjsr/measure-spectrum.js";
 import { queryFieldObjectsScript } from "../packages/engine/dist/pjsr/catalogs.js";
 import { createServer } from "../build/server.js";
@@ -216,6 +217,54 @@ test("PJSR builders emit valid syntax for sRGB ICC, WCS clone/crop/pad, manage_w
   const s8 = queryFieldObjectsScript({ viewId: "V", catalogs: ["Messier", "Sh2", "LDN"], renderAnnotatedPath: "/tmp/ann.jpg" });
   assert.match(s8, /ExtendedSources/);
   assert.match(s8, /celestialToImage/);
+  assert.match(s8, /RS\.noGUIMessages = true;/);
+
+  // Verify every geometric PJSR helper sets noGUIMessages = true to prevent spline-WCS modal deadlocks
+  const s1Resized = exportDeliverableScript({ viewId: "V", outputPath: "/tmp/out.jpg", maxEdge: 3200 });
+  assert.match(s1Resized, /RS\.noGUIMessages = true;/);
+  assert.match(s7, /RS\.noGUIMessages = true;/);
+  const sRender = renderScript("V", "/tmp/r.jpg", "auto", undefined, 2, 95, undefined, 1600);
+  assert.match(sRender, /IR\.noGUIMessages = true;/);
+  assert.match(sRender, /RS\.noGUIMessages = true;/);
+  const sIcon = processIconsScript({ action: "execute", iconId: "MyResampleIcon", viewId: "V" });
+  assert.match(sIcon, /inst\.noGUIMessages = true/);
+  const sPipe = pipelineScript([{ action: "process", processId: "Resample", viewId: "V", settings: { xSize: 0.5 } }], []);
+  assert.match(sPipe, /proc\.noGUIMessages = true/);
+});
+
+test("run_process auto-injects noGUIMessages:true for PixInsight geometry processes while honoring explicit overrides", async (t) => {
+  const seen = [];
+  const client = await connect(t, {
+    async request(op, args) {
+      seen.push({ op, args });
+      return { processId: args.processId, executed: true, durationMs: 5 };
+    },
+  });
+
+  for (const proc of ["Resample", "IntegerResample", "Crop", "DynamicCrop", "Rotation", "FastRotation"]) {
+    const res = await client.callTool({
+      name: "run_process",
+      arguments: { processId: proc, viewId: "M42", settings: {} },
+    });
+    assert.equal(res.isError, undefined);
+    const last = seen.at(-1);
+    assert.equal(last.op, "process.execute");
+    assert.equal(last.args.parameters.noGUIMessages, true, `Expected ${proc} to default noGUIMessages=true`);
+  }
+
+  // Respect explicit false override
+  await client.callTool({
+    name: "run_process",
+    arguments: { processId: "Resample", viewId: "M42", settings: { xSize: 0.5, noGUIMessages: false } },
+  });
+  assert.equal(seen.at(-1).args.parameters.noGUIMessages, false);
+
+  // Do not inject noGUIMessages on non-geometric processes
+  await client.callTool({
+    name: "run_process",
+    arguments: { processId: "HistogramTransformation", viewId: "M42", settings: {} },
+  });
+  assert.equal("noGUIMessages" in seen.at(-1).args.parameters, false);
 });
 
 test("Python siril_metrics: noise_spectrum catches 20px dark pits, color_spectrum diffs disk ref, compare plate mixes ref, and CSV catalog queries NGC 2264", async (t) => {

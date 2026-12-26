@@ -160,6 +160,14 @@ Harvested from the pre-v2 KB (git 4786a13) 2026-07-28.
   thread and Bifrost IPC. Always close windows via `manage_windows` (`closeIds` or `closeAllExcept`,
   which checks `isModified || !filePath` non-blockingly when `discardUnsavedChanges:false`) or
   `window.forceClose()`.
+- ⛔ Geometric transformation modal deadlock (`noGUIMessages = false` default): all 6 PixInsight
+  geometry processes (`Resample`, `IntegerResample`, `Crop`, `DynamicCrop`, `Rotation`, `FastRotation`)
+  default `noGUIMessages = false`. On any view carrying a spline-based astrometric solution
+  (`PCL:AstrometricSolution:SplineWorldTransformation`) or Previews, executing them spawns a blocking
+  modal dialog ("The following items will be deleted as a result of the geometric transformation ...
+  Proceed?") that stalls the root thread. Bifrost automatically sets `noGUIMessages = true` in
+  `save_image`, `render_view`, `query_field_objects`, `manage_metadata(crop_pad_wcs)`, `run_process`,
+  and `run_pipeline`; in custom `run_script` PJSR, always set `P.noGUIMessages = true` explicitly.
 - `ImageWindow.windowById(id)` can be `null` or a null wrapper depending on host path/version;
   check both `window === null` and `window.isNull`.
 - ⛔ XISF format hints are SESSION-STICKY: one hinted `saveAs` mutates later unhinted saves.

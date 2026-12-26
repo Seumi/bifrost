@@ -1,6 +1,6 @@
 {
   "name": "bifrost-astro",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Bifrost — Multi-engine astrophotography MCP server & bifrost/2 IPC bridge for PixInsight 1.9.2+, Siril 1.4+, and Seti Astro Suite Pro 2.0+",
   "type": "module",
   "engines": {

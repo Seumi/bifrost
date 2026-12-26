@@ -106,6 +106,7 @@ export function processIconsScript(options: {
   if (action === "execute") {
     var vid = ${JSON.stringify(options.viewId ?? null)};
     var started = Date.now();
+    try { if (typeof inst.noGUIMessages === "boolean" && inst.noGUIMessages === false) inst.noGUIMessages = true; } catch (_ng) {}
     var ok;
     if (vid) {
       var v = View.viewById(vid);
@@ -287,6 +288,7 @@ export function exportDeliverableScript(options: {
         RS.ySize = RS.xSize;
         RS.mode = Resample.RelativeDimensions;
         RS.interpolation = Resample.Auto;
+        RS.noGUIMessages = true;
         if (RS.executeOn(tw.mainView, false) !== true) throw new Error("Resample failed");
       }
     }
@@ -732,6 +734,7 @@ export function renderCompareScript(options: {
         RS.ySize = RS.xSize;
         RS.mode = Resample.RelativeDimensions;
         RS.interpolation = Resample.Auto;
+        RS.noGUIMessages = true;
         if (RS.executeOn(tw.mainView, false) === false) throw new Error("Resample failed");
       }
       var bmp = tw.mainView.image.render();

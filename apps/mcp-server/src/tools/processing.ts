@@ -14,6 +14,15 @@ import { pipelineScript, type PipelineStep } from "@bifrost/engine/pjsr/workspac
 import { preprocessPjsrSource } from "@bifrost/engine/pjsr/scripts";
 import { processIconsScript } from "@bifrost/engine/pjsr/advanced";
 
+const GEOMETRIC_NO_GUI_MESSAGES_PROCESSES = new Set([
+  "Crop",
+  "DynamicCrop",
+  "FastRotation",
+  "IntegerResample",
+  "Resample",
+  "Rotation",
+]);
+
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Bifrost returned an invalid operation result");
@@ -111,7 +120,11 @@ export function registerProcessingTools(server: McpServer, bifrost: BifrostPort)
         }
 
         const procId = processId!;
-        const parameters = settings ?? {};
+        const rawParameters = settings ?? {};
+        const parameters =
+          GEOMETRIC_NO_GUI_MESSAGES_PROCESSES.has(procId) && !Object.prototype.hasOwnProperty.call(rawParameters, "noGUIMessages")
+            ? { noGUIMessages: true, ...rawParameters }
+            : rawParameters;
         const { critical, warnings } = checkProcessCall({ processId: procId, viewId, settings: parameters });
         const notices = [...critical, ...warnings];
         const targetSpec: { [key: string]: string } = viewId !== undefined ? { kind: "view", viewId } : { kind: "global" };

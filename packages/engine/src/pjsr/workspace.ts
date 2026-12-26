@@ -467,6 +467,9 @@ export function pipelineScript(steps: PipelineStep[], cleanupViewIds: string[]):
         if (typeof ctor !== "function") throw new Error("Step " + i + ": process not available: " + s.processId);
         var proc = new ctor();
         var params = s.settings || {};
+        if (typeof proc.noGUIMessages === "boolean" && !Object.prototype.hasOwnProperty.call(params, "noGUIMessages")) {
+          proc.noGUIMessages = true;
+        }
         var pkeys = Object.keys(params);
         for (var k = 0; k < pkeys.length; ++k) {
           var key = pkeys[k];
