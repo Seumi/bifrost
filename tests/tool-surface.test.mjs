@@ -16,7 +16,7 @@ test("optional tools are individually selectable and default to absent", async (
   for (const names of [[], ...OPTIONAL_TOOLS.map((name) => [name]), [...OPTIONAL_TOOLS]]) {
     const client = await connect(t, {}, { optionalTools: names });
     const { tools } = await client.listTools(), actual = tools.map((tool) => tool.name);
-    assert.equal(actual.length, 19 + names.length);
+    assert.equal(actual.length, 21 + names.length);
     for (const name of OPTIONAL_TOOLS) assert.equal(actual.includes(name), names.includes(name));
     assert.equal(actual.includes("use_instance"), false);
   }
@@ -34,7 +34,7 @@ test("optional-tool environment accepts explicit selections and rejects unknown 
 test("all MCP tool schemas avoid tuple prefixItems/array-items so strict clients never drop parameters", async (t) => {
   const client = await connect(t, {}, { optionalTools: [...OPTIONAL_TOOLS], studio: true });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 22 + OPTIONAL_TOOLS.length);
+  assert.equal(tools.length, 24 + OPTIONAL_TOOLS.length);
   function inspectSchema(node, path) {
     if (!node || typeof node !== "object") return;
     assert.equal("prefixItems" in node, false, `${path} must not emit JSON Schema prefixItems (breaks Gemini/Antigravity MCP)`);
@@ -51,7 +51,7 @@ test("all MCP tool schemas avoid tuple prefixItems/array-items so strict clients
     inspectSchema(tool.inputSchema, tool.name);
   }
   // Specifically verify tools with array/rect/matrix schemas expose rich properties
-  for (const name of ["render_view", "measure_image", "render_critic_pack", "manage_windows", "manage_previews", "save_image", "discover_assets"]) {
+  for (const name of ["render_view", "measure_image", "render_critic_pack", "manage_windows", "manage_previews", "save_image", "discover_assets", "inspect_subframes"]) {
     const tDef = tools.find((x) => x.name === name);
     assert.ok(tDef && Object.keys(tDef.inputSchema.properties).length >= 3, `${name} must expose full inputSchema properties`);
   }

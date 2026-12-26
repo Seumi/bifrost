@@ -1,5 +1,6 @@
 #include "NativeOperations.h"
 #include "ScriptData.h"
+#include "core/ScientificMetrics.h"
 #include "core/StarArtifactAudit.h"
 
 #include <pcl/Bitmap.h>
@@ -1550,6 +1551,354 @@ std::string RunImageNeutrality(std::string_view argsJson) {
   return out.str();
 }
 
+// --- Native C++20 Scientific Metrics (noise_spectrum, color_spectrum, diff_audit, channel_regression, artifact_scan) ---
+
+PlanarFloatImage ExtractPlanarSubgrid(const pcl::ImageVariant& img, int x0, int y0, int x1, int y1, int stride) {
+  const int nCh = img.IsColor() ? std::min(img.NumberOfNominalChannels(), 3) : 1;
+  const int step = std::max(1, stride);
+  const int gw = std::max(1, (x1 - x0 + step - 1) / step);
+  const int gh = std::max(1, (y1 - y0 + step - 1) / step);
+  PlanarFloatImage out;
+  out.width = gw;
+  out.height = gh;
+  out.channels = nCh;
+  const std::size_t plane = static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh);
+  out.data.resize(plane * static_cast<std::size_t>(nCh), 0.0f);
+  for (int c = 0; c < nCh; ++c) {
+    float* dst = out.data.data() + static_cast<std::size_t>(c) * plane;
+    for (int gy = 0; gy < gh; ++gy) {
+      const int iy = std::min(img.Height() - 1, y0 + gy * step);
+      float* row = dst + static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw);
+      for (int gx = 0; gx < gw; ++gx) {
+        const int ix = std::min(img.Width() - 1, x0 + gx * step);
+        const double v = SampleNormalized(img, ix, iy, c);
+        row[gx] = std::isfinite(v) ? static_cast<float>(v) : 0.0f;
+      }
+    }
+  }
+  return out;
+}
+
+PlanarFloatImage ExtractPlanarBoxDownsampled(const pcl::ImageVariant& img, int x0, int y0, int x1, int y1, int maxEdge) {
+  const int rw = std::max(1, x1 - x0);
+  const int rh = std::max(1, y1 - y0);
+  const int longE = std::max(rw, rh);
+  if (longE <= maxEdge) return ExtractPlanarSubgrid(img, x0, y0, x1, y1, 1);
+  const double scale = static_cast<double>(maxEdge) / static_cast<double>(longE);
+  const int ow = std::max(16, static_cast<int>(std::round(rw * scale)));
+  const int oh = std::max(16, static_cast<int>(std::round(rh * scale)));
+  const int nCh = img.IsColor() ? std::min(img.NumberOfNominalChannels(), 3) : 1;
+  PlanarFloatImage out;
+  out.width = ow;
+  out.height = oh;
+  out.channels = nCh;
+  const std::size_t plane = static_cast<std::size_t>(ow) * static_cast<std::size_t>(oh);
+  out.data.resize(plane * static_cast<std::size_t>(nCh), 0.0f);
+  const double sx = static_cast<double>(rw) / static_cast<double>(ow);
+  const double sy = static_cast<double>(rh) / static_cast<double>(oh);
+  for (int c = 0; c < nCh; ++c) {
+    float* dst = out.data.data() + static_cast<std::size_t>(c) * plane;
+    for (int y = 0; y < oh; ++y) {
+      const int sy0 = std::min(y1 - 1, y0 + static_cast<int>(y * sy));
+      const int sy1 = std::min(y1, std::max(sy0 + 1, y0 + static_cast<int>((y + 1) * sy)));
+      for (int x = 0; x < ow; ++x) {
+        const int sx0 = std::min(x1 - 1, x0 + static_cast<int>(x * sx));
+        const int sx1 = std::min(x1, std::max(sx0 + 1, x0 + static_cast<int>((x + 1) * sx)));
+        double sum = 0.0;
+        int cnt = 0;
+        for (int yy = sy0; yy < sy1; ++yy)
+          for (int xx = sx0; xx < sx1; ++xx) { sum += SampleNormalized(img, xx, yy, c); ++cnt; }
+        dst[static_cast<std::size_t>(y * ow + x)] = static_cast<float>(sum / std::max(1, cnt));
+      }
+    }
+  }
+  return out;
+}
+
+void CalibrateLinearStf(const pcl::ImageVariant& img, bool& isLinear, double& stfC0, double& stfM) {
+  const int W = img.Width(), H = img.Height();
+  const int ch = img.IsColor() ? 1 : 0;
+  const int step = std::max(1, static_cast<int>(std::sqrt(static_cast<double>(W) * H / 100000.0)));
+  std::vector<double> vals;
+  vals.reserve(120000);
+  for (int y = 0; y < H; y += step)
+    for (int x = 0; x < W; x += step) vals.push_back(SampleNormalized(img, x, y, ch));
+  const double gMed = MedianOf(vals);
+  for (double& v : vals) v = std::abs(v - gMed);
+  const double gMad = MedianOf(std::move(vals));
+  isLinear = (gMed < 0.08);
+  stfC0 = 0.0;
+  stfM = 0.5;
+  if (isLinear && gMad > 1e-7) {
+    stfC0 = std::clamp(gMed - 2.8 * 1.4826 * gMad, 0.0, 1.0);
+    const double xn = std::clamp((gMed - stfC0) / std::max(1e-7, 1.0 - stfC0), 1e-5, 0.9999);
+    const double tb = 0.22;
+    const double den = 2.0 * tb * xn - tb - xn;
+    stfM = std::abs(den) > 1e-9 ? std::clamp((xn * (tb - 1.0)) / den, 1e-5, 0.9999) : 0.5;
+  }
+}
+
+std::string RunImageNoiseSpectrum(std::string_view argsJson) {
+  const auto viewIdOpt = GetOptString(argsJson, "viewId");
+  if (!viewIdOpt || viewIdOpt->empty()) throw std::runtime_error("viewId is required");
+  const auto baseOpt = GetOptString(argsJson, "baselineViewId");
+  const auto rectOpt = GetOptRect(argsJson, "rect");
+
+  pcl::View view = ResolveNativeView(*viewIdOpt);
+  const pcl::ImageVariant img = view.Image();
+  if (!img || img.IsComplexSample()) throw std::runtime_error("Unsupported complex or empty image");
+  const int W = img.Width(), H = img.Height();
+
+  std::optional<pcl::ImageVariant> baseImg;
+  if (baseOpt && !baseOpt->empty()) {
+    pcl::View bv = ResolveNativeView(*baseOpt);
+    const pcl::ImageVariant bi = bv.Image();
+    if (!bi || bi.IsComplexSample()) throw std::runtime_error("Unsupported baseline image");
+    if (bi.Width() != W || bi.Height() != H) {
+      throw std::runtime_error("Baseline view dimensions do not match target view");
+    }
+    baseImg = bi;
+  }
+
+  int x0 = 0, y0 = 0, x1 = W, y1 = H;
+  std::string regionSource = "auto";
+  if (rectOpt) {
+    regionSource = "roi";
+    x0 = std::clamp((*rectOpt)[0], 0, W - 1);
+    y0 = std::clamp((*rectOpt)[1], 0, H - 1);
+    x1 = std::clamp((*rectOpt)[2], x0 + 1, W);
+    y1 = std::clamp((*rectOpt)[3], y0 + 1, H);
+  } else if (W > 540 || H > 540) {
+    const int mx = static_cast<int>(W * 0.08), my = static_cast<int>(H * 0.08);
+    const int tw = std::min(512, std::max(128, (W - 2 * mx) / 3));
+    const int th = std::min(512, std::max(128, (H - 2 * my) / 3));
+    const int refCh = img.IsColor() ? 1 : 0;
+    double bestScore = 1e18;
+    int bx = mx, by = my;
+    for (int gy = 0; gy < 3; ++gy) {
+      const int cy = my + ((H - 2 * my - th) * gy) / 2;
+      for (int gx = 0; gx < 3; ++gx) {
+        const int cx = mx + ((W - 2 * mx - tw) * gx) / 2;
+        std::vector<double> tv;
+        tv.reserve(4096);
+        const int st = std::max(1, std::min(tw, th) / 48);
+        for (int yy = cy; yy < cy + th; yy += st)
+          for (int xx = cx; xx < cx + tw; xx += st) tv.push_back(SampleNormalized(img, xx, yy, refCh));
+        const double med = MedianOf(tv);
+        for (double& v : tv) v = std::abs(v - med);
+        const double mad = MedianOf(std::move(tv)) * 1.4826;
+        const double score = med + 2.0 * mad;
+        if (med > 1e-5 && score < bestScore) { bestScore = score; bx = cx; by = cy; }
+      }
+    }
+    x0 = bx; y0 = by; x1 = bx + tw; y1 = by + th;
+  }
+
+  int pw = x1 - x0, ph = y1 - y0;
+  if (pw > 768 || ph > 768) {
+    const int cxm = (x0 + x1) / 2, cym = (y0 + y1) / 2;
+    pw = std::min(768, pw); ph = std::min(768, ph);
+    x0 = std::max(0, cxm - pw / 2);
+    y0 = std::max(0, cym - ph / 2);
+    x1 = x0 + pw; y1 = y0 + ph;
+  }
+  if (pw < 32 || ph < 32) throw std::runtime_error("Patch too small for multiscale noise_spectrum");
+
+  bool isLinear = false;
+  double stfC0 = 0.0, stfM = 0.5;
+  CalibrateLinearStf(baseImg ? *baseImg : img, isLinear, stfC0, stfM);
+
+  const PlanarFloatImage candPatch = ExtractPlanarSubgrid(img, x0, y0, x1, y1, 1);
+  if (baseImg) {
+    const PlanarFloatImage basePatch = ExtractPlanarSubgrid(*baseImg, x0, y0, x1, y1, 1);
+    return sci::ComputeNoiseSpectrumJson(candPatch, *viewIdOpt, {x0, y0, x1, y1}, regionSource,
+                                         isLinear, stfC0, stfM, &basePatch, *baseOpt);
+  }
+  return sci::ComputeNoiseSpectrumJson(candPatch, *viewIdOpt, {x0, y0, x1, y1}, regionSource,
+                                       isLinear, stfC0, stfM);
+}
+
+std::string RunImageColorSpectrum(std::string_view argsJson) {
+  const auto viewIdOpt = GetOptString(argsJson, "viewId");
+  if (!viewIdOpt || viewIdOpt->empty()) throw std::runtime_error("viewId is required");
+  const auto rectOpt = GetOptRect(argsJson, "rect");
+  const auto refPathOpt = GetOptString(argsJson, "referencePath");
+  const bool includeBg = GetBoolOr(argsJson, "includeBackground", false);
+  const int targetSamples = std::clamp(GetIntOr(argsJson, "targetSamples", 180000), 1000, 1000000);
+
+  pcl::View view = ResolveNativeView(*viewIdOpt);
+  const pcl::ImageVariant img = view.Image();
+  if (!img || img.IsComplexSample() || !img.IsColor() || img.NumberOfNominalChannels() < 3) {
+    throw std::runtime_error("color_spectrum requires a 3-channel RGB image");
+  }
+  const int W = img.Width(), H = img.Height();
+  int x0 = 0, y0 = 0, x1 = W, y1 = H;
+  if (rectOpt) {
+    x0 = std::clamp((*rectOpt)[0], 0, W - 1);
+    y0 = std::clamp((*rectOpt)[1], 0, H - 1);
+    x1 = std::clamp((*rectOpt)[2], x0 + 1, W);
+    y1 = std::clamp((*rectOpt)[3], y0 + 1, H);
+  }
+  const double area = static_cast<double>(x1 - x0) * static_cast<double>(y1 - y0);
+  const int stride = std::max(1, static_cast<int>(std::floor(std::sqrt(area / static_cast<double>(targetSamples)))));
+  const PlanarFloatImage grid = ExtractPlanarSubgrid(img, x0, y0, x1, y1, stride);
+
+  if (refPathOpt && !refPathOpt->empty()) {
+    pcl::Bitmap bmp;
+    bmp.Load(pcl::IsoString(refPathOpt->c_str()).UTF8ToUTF16());
+    if (bmp.IsNull() || bmp.Width() < 4 || bmp.Height() < 4) {
+      throw std::runtime_error("Could not decode reference image via pcl::Bitmap: " + *refPathOpt);
+    }
+    const int rw = bmp.Width(), rh = bmp.Height();
+    const int rStride = std::max(1, static_cast<int>(std::floor(std::sqrt(static_cast<double>(rw) * rh / static_cast<double>(targetSamples)))));
+    const int rgw = std::max(1, (rw + rStride - 1) / rStride);
+    const int rgh = std::max(1, (rh + rStride - 1) / rStride);
+    PlanarFloatImage refGrid;
+    refGrid.width = rgw; refGrid.height = rgh; refGrid.channels = 3;
+    const std::size_t rPlane = static_cast<std::size_t>(rgw) * static_cast<std::size_t>(rgh);
+    refGrid.data.resize(rPlane * 3, 0.0f);
+    for (int gy = 0; gy < rgh; ++gy) {
+      const int iy = std::min(rh - 1, gy * rStride);
+      for (int gx = 0; gx < rgw; ++gx) {
+        const int ix = std::min(rw - 1, gx * rStride);
+        const pcl::RGBA px = bmp.Pixel(ix, iy);
+        const std::size_t i = static_cast<std::size_t>(gy * rgw + gx);
+        refGrid.data[i] = static_cast<float>(pcl::Red(px)) / 255.0f;
+        refGrid.data[rPlane + i] = static_cast<float>(pcl::Green(px)) / 255.0f;
+        refGrid.data[2 * rPlane + i] = static_cast<float>(pcl::Blue(px)) / 255.0f;
+      }
+    }
+    return sci::ComputeColorSpectrumJson(grid, *viewIdOpt, {x0, y0, x1, y1}, includeBg, &refGrid, *refPathOpt, rw, rh);
+  }
+  return sci::ComputeColorSpectrumJson(grid, *viewIdOpt, {x0, y0, x1, y1}, includeBg);
+}
+
+std::string RunImageDiffAudit(std::string_view argsJson) {
+  const auto viewIdOpt = GetOptString(argsJson, "viewId");
+  const auto baseIdOpt = GetOptString(argsJson, "baselineViewId");
+  if (!viewIdOpt || viewIdOpt->empty()) throw std::runtime_error("viewId is required");
+  if (!baseIdOpt || baseIdOpt->empty()) throw std::runtime_error("baselineViewId is required for diff_audit");
+  const auto truthIdOpt = GetOptString(argsJson, "truthViewId");
+  const auto rectOpt = GetOptRect(argsJson, "rect");
+
+  pcl::View candV = ResolveNativeView(*viewIdOpt);
+  pcl::View baseV = ResolveNativeView(*baseIdOpt);
+  const pcl::ImageVariant candImg = candV.Image();
+  const pcl::ImageVariant baseImg = baseV.Image();
+  if (!candImg || !baseImg || candImg.IsComplexSample() || baseImg.IsComplexSample()) {
+    throw std::runtime_error("Unsupported complex or empty image");
+  }
+  const int W = baseImg.Width(), H = baseImg.Height();
+  if (candImg.Width() != W || candImg.Height() != H) {
+    throw std::runtime_error("Candidate view dimensions do not match baselineViewId");
+  }
+  int x0 = 0, y0 = 0, x1 = W, y1 = H;
+  if (rectOpt) {
+    x0 = std::clamp((*rectOpt)[0], 0, W - 1);
+    y0 = std::clamp((*rectOpt)[1], 0, H - 1);
+    x1 = std::clamp((*rectOpt)[2], x0 + 1, W);
+    y1 = std::clamp((*rectOpt)[3], y0 + 1, H);
+  }
+  const PlanarFloatImage bGrid = ExtractPlanarBoxDownsampled(baseImg, x0, y0, x1, y1, 1024);
+  const PlanarFloatImage cGrid = ExtractPlanarBoxDownsampled(candImg, x0, y0, x1, y1, 1024);
+  if (truthIdOpt && !truthIdOpt->empty()) {
+    pcl::View tv = ResolveNativeView(*truthIdOpt);
+    const pcl::ImageVariant tImg = tv.Image();
+    if (!tImg || tImg.IsComplexSample() || tImg.Width() != W || tImg.Height() != H) {
+      throw std::runtime_error("truthViewId dimensions must match baselineViewId");
+    }
+    const PlanarFloatImage tGrid = ExtractPlanarBoxDownsampled(tImg, x0, y0, x1, y1, 1024);
+    return sci::ComputeDiffAuditJson(bGrid, cGrid, *baseIdOpt, *viewIdOpt, {x0, y0, x1, y1}, &tGrid, *truthIdOpt);
+  }
+  return sci::ComputeDiffAuditJson(bGrid, cGrid, *baseIdOpt, *viewIdOpt, {x0, y0, x1, y1});
+}
+
+std::string RunImageChannelRegression(std::string_view argsJson) {
+  const auto viewIdOpt = GetOptString(argsJson, "viewId");
+  const auto refIdOpt = GetOptString(argsJson, "referenceViewId");
+  if (!viewIdOpt || viewIdOpt->empty()) throw std::runtime_error("viewId is required");
+  if (!refIdOpt || refIdOpt->empty()) throw std::runtime_error("referenceViewId is required for channel_regression");
+  const std::string mode = GetOptString(argsJson, "mode").value_or("pcs_continuum");
+  if (mode != "pcs_continuum" && mode != "hdr_scale") {
+    throw std::runtime_error("mode must be 'pcs_continuum' or 'hdr_scale'");
+  }
+  const auto rectOpt = GetOptRect(argsJson, "rect");
+  const int targetSamples = std::clamp(GetIntOr(argsJson, "targetSamples", 120000), 1000, 1000000);
+
+  pcl::View tv = ResolveNativeView(*viewIdOpt);
+  pcl::View rv = ResolveNativeView(*refIdOpt);
+  const pcl::ImageVariant tImg = tv.Image();
+  const pcl::ImageVariant rImg = rv.Image();
+  if (!tImg || !rImg || tImg.IsComplexSample() || rImg.IsComplexSample()) {
+    throw std::runtime_error("Unsupported complex or empty image");
+  }
+  const int W = tImg.Width(), H = tImg.Height();
+  if (rImg.Width() != W || rImg.Height() != H) {
+    throw std::runtime_error("referenceViewId dimensions do not match target viewId");
+  }
+  int x0 = 0, y0 = 0, x1 = W, y1 = H;
+  if (rectOpt) {
+    x0 = std::clamp((*rectOpt)[0], 0, W - 1);
+    y0 = std::clamp((*rectOpt)[1], 0, H - 1);
+    x1 = std::clamp((*rectOpt)[2], x0 + 1, W);
+    y1 = std::clamp((*rectOpt)[3], y0 + 1, H);
+  }
+  const double area = static_cast<double>(x1 - x0) * static_cast<double>(y1 - y0);
+  const int stride = std::max(1, static_cast<int>(std::floor(std::sqrt(area / static_cast<double>(targetSamples)))));
+  const bool tCol = tImg.IsColor() && tImg.NumberOfNominalChannels() >= 3;
+  const bool rCol = rImg.IsColor() && rImg.NumberOfNominalChannels() >= 3;
+
+  std::vector<double> xVals, yVals;
+  xVals.reserve(static_cast<std::size_t>(targetSamples) + 1024);
+  yVals.reserve(static_cast<std::size_t>(targetSamples) + 1024);
+  for (int y = y0; y < y1; y += stride) {
+    for (int x = x0; x < x1; x += stride) {
+      const double xv = rCol
+          ? (0.2126 * SampleNormalized(rImg, x, y, 0) + 0.7152 * SampleNormalized(rImg, x, y, 1) + 0.0722 * SampleNormalized(rImg, x, y, 2))
+          : SampleNormalized(rImg, x, y, 0);
+      const double yv = tCol
+          ? (0.2126 * SampleNormalized(tImg, x, y, 0) + 0.7152 * SampleNormalized(tImg, x, y, 1) + 0.0722 * SampleNormalized(tImg, x, y, 2))
+          : SampleNormalized(tImg, x, y, 0);
+      if (std::isfinite(xv) && std::isfinite(yv)) {
+        xVals.push_back(xv);
+        yVals.push_back(yv);
+      }
+    }
+  }
+  return sci::ComputeChannelRegressionJson(xVals, yVals, *viewIdOpt, *refIdOpt, mode, {x0, y0, x1, y1});
+}
+
+std::string RunImageArtifactScan(std::string_view argsJson) {
+  const auto viewIdOpt = GetOptString(argsJson, "viewId");
+  if (!viewIdOpt || viewIdOpt->empty()) throw std::runtime_error("viewId is required");
+  const int maxTrails = std::clamp(GetIntOr(argsJson, "maxTrails", 8), 1, 32);
+  const double trailSnr = std::clamp(GetDoubleOr(argsJson, "trailSnrThreshold", 6.0), 3.0, 30.0);
+  const int maxHaloStars = std::clamp(GetIntOr(argsJson, "maxHaloStars", 8), 1, 32);
+  const int maxHaloRadius = std::clamp(GetIntOr(argsJson, "maxHaloRadiusPx", 120), 30, 300);
+
+  pcl::View view = ResolveNativeView(*viewIdOpt);
+  const pcl::ImageVariant img = view.Image();
+  if (!img || img.IsComplexSample()) throw std::runtime_error("Unsupported complex or empty image");
+  const int W = img.Width(), H = img.Height();
+  // Extract full-res mono luminance directly (4 bytes/px: 26MP = ~100MB, ~25ms) for exact trail & halo coordinates.
+  PlanarFloatImage fullMono;
+  fullMono.width = W;
+  fullMono.height = H;
+  fullMono.channels = 1;
+  fullMono.data.resize(static_cast<std::size_t>(W) * static_cast<std::size_t>(H), 0.0f);
+  const bool col = img.IsColor() && img.NumberOfNominalChannels() >= 3;
+  for (int y = 0; y < H; ++y) {
+    float* row = fullMono.data.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(W);
+    for (int x = 0; x < W; ++x) {
+      const double lv = col
+          ? (0.2126 * SampleNormalized(img, x, y, 0) + 0.7152 * SampleNormalized(img, x, y, 1) + 0.0722 * SampleNormalized(img, x, y, 2))
+          : SampleNormalized(img, x, y, 0);
+      row[x] = std::isfinite(lv) ? static_cast<float>(lv) : 0.0f;
+    }
+  }
+  return sci::ComputeArtifactScanJson(fullMono, *viewIdOpt, maxTrails, trailSnr, maxHaloStars, maxHaloRadius);
+}
+
 } // namespace
 
 NativeRequestInspection InspectNativeRequest(
@@ -1613,7 +1962,10 @@ NativeRequestInspection InspectNativeRequest(
     const std::string& op = *operation;
     if (op != "native.process.catalog" && op != "native.process.metadata" &&
         op != "native.image.psf" && op != "native.image.histogram" && op != "native.image.wcs" &&
-        op != "native.image.render" && op != "native.image.gradient" && op != "native.image.neutrality") {
+        op != "native.image.render" && op != "native.image.gradient" && op != "native.image.neutrality" &&
+        op != "native.image.noise_spectrum" && op != "native.image.color_spectrum" &&
+        op != "native.image.diff_audit" && op != "native.image.channel_regression" &&
+        op != "native.image.artifact_scan") {
       return {NativeRequestInspection::Kind::Rejected, {}, "UNKNOWN_OPERATION",
               "Unknown native PCL operation: " + op};
     }
@@ -1623,10 +1975,25 @@ NativeRequestInspection InspectNativeRequest(
         return {NativeRequestInspection::Kind::Rejected, {}, "INVALID_ARGUMENTS", "arguments.processId must be non-empty"};
       }
     } else if (op == "native.image.psf" || op == "native.image.histogram" || op == "native.image.wcs" ||
-               op == "native.image.render" || op == "native.image.gradient" || op == "native.image.neutrality") {
+               op == "native.image.render" || op == "native.image.gradient" || op == "native.image.neutrality" ||
+               op == "native.image.noise_spectrum" || op == "native.image.color_spectrum" ||
+               op == "native.image.diff_audit" || op == "native.image.channel_regression" ||
+               op == "native.image.artifact_scan") {
       const auto vid = GetOptString(*argsRaw, "viewId");
       if (!vid || vid->empty()) {
         return {NativeRequestInspection::Kind::Rejected, {}, "INVALID_ARGUMENTS", "arguments.viewId must be non-empty"};
+      }
+      if (op == "native.image.diff_audit") {
+        const auto bid = GetOptString(*argsRaw, "baselineViewId");
+        if (!bid || bid->empty()) {
+          return {NativeRequestInspection::Kind::Rejected, {}, "INVALID_ARGUMENTS", "arguments.baselineViewId must be non-empty"};
+        }
+      }
+      if (op == "native.image.channel_regression") {
+        const auto rid = GetOptString(*argsRaw, "referenceViewId");
+        if (!rid || rid->empty()) {
+          return {NativeRequestInspection::Kind::Rejected, {}, "INVALID_ARGUMENTS", "arguments.referenceViewId must be non-empty"};
+        }
       }
       if (op == "native.image.render") {
         const auto outPath = GetOptString(*argsRaw, "outputPath");
@@ -1727,6 +2094,11 @@ NativeOpResult ExecuteNativeOperation(std::string_view payloadJson) {
     else if (*op == "native.image.render") data = RunImageRender(*args);
     else if (*op == "native.image.gradient") data = RunImageGradient(*args);
     else if (*op == "native.image.neutrality") data = RunImageNeutrality(*args);
+    else if (*op == "native.image.noise_spectrum") data = RunImageNoiseSpectrum(*args);
+    else if (*op == "native.image.color_spectrum") data = RunImageColorSpectrum(*args);
+    else if (*op == "native.image.diff_audit") data = RunImageDiffAudit(*args);
+    else if (*op == "native.image.channel_regression") data = RunImageChannelRegression(*args);
+    else if (*op == "native.image.artifact_scan") data = RunImageArtifactScan(*args);
     else return {false, {}, "UNKNOWN_OPERATION", "Unknown native PCL operation: " + *op};
     return {true, std::move(data), {}, {}};
   } catch (const pcl::Exception& ex) {

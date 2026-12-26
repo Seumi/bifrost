@@ -66,7 +66,7 @@ const candidateItemSchema = z.object({
 }).strict();
 
 export interface StudioHostInfo {
-  engine: "pixinsight" | "siril" | "generic";
+  engine: "pixinsight" | "siril" | "saspro" | "generic";
   displayName: string;
   capabilities: {
     multiView: boolean;

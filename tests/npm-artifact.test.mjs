@@ -31,12 +31,20 @@ test("npm artifact contains every reachable module without private workspace lin
   const shipped = new Set(files.map((file) => file.path));
   assert.ok(shipped.has("package.json"));
   assert.ok(shipped.has("build/index.js"));
+  assert.ok(shipped.has("build/siril-index.js"));
+  assert.ok(shipped.has("build/saspro-index.js"));
+  assert.ok(shipped.has("build/unified-index.js"));
   assert.ok(shipped.has("build/ui/studio.html"), "MCP App single-file UI bundle must be shipped in npm package");
+  assert.ok(shipped.has("runtime/siril/bifrost_siril_bridge.py"));
+  assert.ok(shipped.has("runtime/siril/siril_metrics.py"));
+  assert.ok(shipped.has("runtime/saspro/bifrost_saspro_bridge.py"));
+  assert.ok(shipped.has("runtime/saspro/Bifrost_Bridge.py"));
   for (const resource of [
     "integrations/skills/install.mjs",
     "integrations/skills/bifrost/SKILL.md",
     "integrations/skills/bifrost/references/facts.md",
     "integrations/skills/bifrost-siril/SKILL.md",
+    "integrations/skills/bifrost-saspro/SKILL.md",
     "integrations/skills/astro-postprocessing-craft/SKILL.md",
     "integrations/skills/astro-postprocessing-craft/references/workflow-broadband.md",
     "integrations/skills/astro-postprocessing-craft/references/workflow-narrowband.md",
@@ -47,7 +55,7 @@ test("npm artifact contains every reachable module without private workspace lin
     assert.ok(shipped.has(resource), `${resource} is required by the bundled skills`);
 
   const seen = new Set();
-  const queue = ["build/index.js"];
+  const queue = ["build/index.js", "build/siril-index.js", "build/saspro-index.js", "build/unified-index.js"];
   while (queue.length) {
     const file = queue.pop();
     if (seen.has(file)) continue;

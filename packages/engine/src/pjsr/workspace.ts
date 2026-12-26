@@ -59,9 +59,27 @@ export function cloneImageScript(
     src.popSelections();
   }
   try { dstWin.keywords = srcWin.keywords; } catch (_e) {}
+  try { if (srcWin.rgbWorkingSpace) dstWin.rgbWorkingSpace = srcWin.rgbWorkingSpace; } catch (_e) {}
+  try { if (srcWin.iccProfile && !srcWin.iccProfile.isNull) dstWin.iccProfile = srcWin.iccProfile; } catch (_e) {}
   try {
     if (srcWin.hasAstrometricSolution && typeof dstWin.copyAstrometricSolution === "function") {
       dstWin.copyAstrometricSolution(srcWin);
+    }
+    if (!dstWin.hasAstrometricSolution) {
+      var props = srcWin.mainView.properties || [];
+      for (var pi = 0; pi < props.length; ++pi) {
+        var pid = props[pi];
+        if (pid.indexOf("AstrometricSolution:") === 0 || pid.indexOf("PCL:AstrometricSolution:") === 0) {
+          try {
+            var pval = srcWin.mainView.propertyValue(pid);
+            var ptype = srcWin.mainView.propertyType(pid);
+            dstWin.mainView.setPropertyValue(pid, pval, ptype);
+          } catch (_pe) {}
+        }
+      }
+      if (typeof dstWin.regenerateAstrometricSolution === "function") {
+        dstWin.regenerateAstrometricSolution();
+      }
     }
   } catch (_e) {}
   if (${JSON.stringify(visible)}) {
@@ -125,17 +143,31 @@ export function setMaskScript(
 })()`;
 }
 
+export interface ArrangeIconsOptions {
+  edge?: "left" | "right" | "bottom";
+  startX?: number;
+  startY?: number;
+  spacingX?: number;
+  spacingY?: number;
+  maxRows?: number;
+  onlyIconic?: boolean;
+}
+
 export function manageWindowsScript(options: {
   closeIds?: string[];
   closeAllExcept?: string[];
+  closeMatching?: string[];
+  keepIds?: string[];
   discardUnsavedChanges?: boolean;
   iconizeIds?: string[];
   showIds?: string[];
+  arrangeIcons?: ArrangeIconsOptions;
   stfIds?: string[];
   stfMode?: "auto" | "auto_unlinked" | "reset" | "explicit";
   shadowsClipping?: number;
   targetBackground?: number;
   displayFunction?: number[][];
+  quitHost?: { confirm: boolean; discardUnsavedChanges?: boolean };
 }): string {
   const closeAllExceptBlock = options.closeAllExcept !== undefined
     ? `
@@ -151,8 +183,119 @@ export function manageWindowsScript(options: {
     tryCloseWindow(ow, oid);
   }`
     : "";
+  const closeMatchingBlock = options.closeMatching && options.closeMatching.length > 0
+    ? `
+  var matchPats = ${JSON.stringify(options.closeMatching)};
+  var keepMatch = ${JSON.stringify(options.keepIds ?? [])};
+  var keepMatchSet = {};
+  for (var kmi = 0; kmi < keepMatch.length; ++kmi) keepMatchSet[keepMatch[kmi]] = true;
+  function globToRegex(pat) {
+    var esc = "";
+    for (var gi = 0; gi < pat.length; ++gi) {
+      var ch = pat.charAt(gi);
+      if (ch === "*") esc += ".*";
+      else if (ch === "?") esc += ".";
+      else if ("^$+.()|[]{}\\\\".indexOf(ch) >= 0) esc += "\\\\" + ch;
+      else esc += ch;
+    }
+    return new RegExp("^" + esc + "$");
+  }
+  var matchRegexes = [];
+  for (var mpi = 0; mpi < matchPats.length; ++mpi) matchRegexes.push(globToRegex(matchPats[mpi]));
+  var matchSnap = ImageWindow.windows.slice();
+  for (var mwi = 0; mwi < matchSnap.length; ++mwi) {
+    var mw = matchSnap[mwi];
+    if (!mw || mw.isNull) continue;
+    var mid = mw.mainView.id;
+    if (keepMatchSet[mid] || handledClose[mid]) continue;
+    var matched = false;
+    for (var mri = 0; mri < matchRegexes.length; ++mri) {
+      if (matchRegexes[mri].test(mid)) { matched = true; break; }
+    }
+    if (matched) tryCloseWindow(mw, mid);
+  }`
+    : "";
+  const arrangeIconsBlock = options.arrangeIcons
+    ? `
+  var arrOpt = ${JSON.stringify(options.arrangeIcons)};
+  var edge = arrOpt.edge || "left";
+  var onlyIconic = arrOpt.onlyIconic !== false;
+  var spacingX = arrOpt.spacingX || 260;
+  var spacingY = arrOpt.spacingY || 40;
+  var maxRows = arrOpt.maxRows || 16;
+  var startX = (typeof arrOpt.startX === "number") ? arrOpt.startX : (edge === "right" ? 1320 : 12);
+  var startY = (typeof arrOpt.startY === "number") ? arrOpt.startY : (edge === "bottom" ? 860 : 12);
+  var arrWins = [];
+  var allForArr = ImageWindow.windows.slice();
+  for (var ai = 0; ai < allForArr.length; ++ai) {
+    var aw = allForArr[ai];
+    if (!aw || aw.isNull) continue;
+    if (onlyIconic && !aw.iconic) continue;
+    if (!aw.iconic) { aw.show(); aw.iconize(); }
+    arrWins.push(aw);
+  }
+  arrWins.sort(function(a, b) {
+    var ia = a.mainView.id, ib = b.mainView.id;
+    return ia < ib ? -1 : ia > ib ? 1 : 0;
+  });
+  for (var aj = 0; aj < arrWins.length; ++aj) {
+    var targetW = arrWins[aj];
+    var gx, gy;
+    if (edge === "bottom") {
+      var colsPerRow = Math.max(1, Math.min(8, maxRows));
+      var colB = aj % colsPerRow;
+      var rowB = Math.floor(aj / colsPerRow);
+      gx = startX + colB * spacingX;
+      gy = Math.max(12, startY - rowB * spacingY);
+    } else if (edge === "right") {
+      var colR = Math.floor(aj / maxRows);
+      var rowR = aj % maxRows;
+      gx = Math.max(12, startX - colR * spacingX);
+      gy = startY + rowR * spacingY;
+    } else {
+      var colL = Math.floor(aj / maxRows);
+      var rowL = aj % maxRows;
+      gx = startX + colL * spacingX;
+      gy = startY + rowL * spacingY;
+    }
+    try {
+      targetW.position = new Point(gx, gy);
+      arrangedIcons.push({ id: targetW.mainView.id, x: gx, y: gy });
+    } catch (_e) {}
+  }`
+    : "";
+  const quitBlock = options.quitHost && options.quitHost.confirm === true
+    ? `
+  var quitDiscard = ${JSON.stringify(options.quitHost.discardUnsavedChanges ?? true)};
+  var quitWins = ImageWindow.windows.slice();
+  var unsavedBeforeQuit = [];
+  if (!quitDiscard) {
+    for (var qui = 0; qui < quitWins.length; ++qui) {
+      var qw = quitWins[qui];
+      if (!qw || qw.isNull) continue;
+      if (qw.isModified || !qw.filePath) unsavedBeforeQuit.push(qw.mainView.id);
+    }
+  }
+  if (unsavedBeforeQuit.length > 0) {
+    quitStatus = { requested: true, aborted: true, reason: "unsaved_windows", unsavedWindows: unsavedBeforeQuit };
+  } else {
+    for (var qci = 0; qci < quitWins.length; ++qci) {
+      var qcw = quitWins[qci];
+      if (!qcw || qcw.isNull) continue;
+      var qcid = qcw.mainView.id;
+      try { qcw.forceClose(); closed.push(qcid); } catch (_e) {}
+    }
+    if (typeof CoreApplication !== "undefined" && typeof CoreApplication.terminateInstance === "function") {
+      CoreApplication.terminateInstance(CoreApplication.instance);
+      quitStatus = { requested: true, terminated: true, instance: CoreApplication.instance };
+    } else {
+      quitStatus = { requested: true, terminated: false, reason: "CoreApplication.terminateInstance unavailable" };
+    }
+  }`
+    : "";
   return `(function(){
-  var closed = [], skippedUnsaved = [], iconized = [], shown = [], stfUpdated = [], missing = [];
+  var closed = [], skippedUnsaved = [], iconized = [], shown = [], stfUpdated = [], missing = [], arrangedIcons = [];
+  var quitStatus = null;
   var closeIds = ${JSON.stringify(options.closeIds ?? [])};
   var discard = ${JSON.stringify(options.discardUnsavedChanges ?? true)};
   var iconizeIds = ${JSON.stringify(options.iconizeIds ?? [])};
@@ -180,7 +323,7 @@ export function manageWindowsScript(options: {
     var w = ImageWindow.windowById(closeIds[i]);
     if (!w || w.isNull) { missing.push(closeIds[i]); continue; }
     tryCloseWindow(w, closeIds[i]);
-  }${closeAllExceptBlock}
+  }${closeAllExceptBlock}${closeMatchingBlock}
   for (var i = 0; i < iconizeIds.length; ++i) {
     var w = ImageWindow.windowById(iconizeIds[i]);
     if (!w || w.isNull) { missing.push(iconizeIds[i]); continue; }
@@ -192,9 +335,10 @@ export function manageWindowsScript(options: {
     var w = ImageWindow.windowById(showIds[i]);
     if (!w || w.isNull) { missing.push(showIds[i]); continue; }
     w.show();
-    if (w.iconic) w.show();
+    if (typeof w.deiconize === "function" && w.iconic) w.deiconize();
+    else if (w.iconic) w.show();
     shown.push(showIds[i]);
-  }
+  }${arrangeIconsBlock}
   for (var i = 0; i < stfIds.length; ++i) {
     var v = View.viewById(stfIds[i]);
     if (!v || v.isNull) { missing.push(stfIds[i]); continue; }
@@ -245,8 +389,10 @@ export function manageWindowsScript(options: {
     }
     v.stf = stf;
     stfUpdated.push(v.fullId || stfIds[i]);
-  }
-  return JSON.stringify({ closed: closed, skippedUnsaved: skippedUnsaved, iconized: iconized, shown: shown, stfUpdated: stfUpdated, missing: missing });
+  }${quitBlock}
+  var out = { closed: closed, skippedUnsaved: skippedUnsaved, iconized: iconized, shown: shown, arrangedIcons: arrangedIcons, stfUpdated: stfUpdated, missing: missing };
+  if (quitStatus) out.quit = quitStatus;
+  return JSON.stringify(out);
 })()`;
 }
 

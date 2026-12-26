@@ -1610,6 +1610,7 @@ const DUAL_ENGINE_TOOLS = new Set([
   "measure_image",
   "get_history",
   "seek_history",
+  "manage_windows",
 ]);
 
 async function callTool<T = Record<string, unknown>>(
@@ -1620,17 +1621,17 @@ async function callTool<T = Record<string, unknown>>(
     state.availableEngines.length > 1 &&
     DUAL_ENGINE_TOOLS.has(name) &&
     !("engine" in args) &&
-    (state.host.engine === "pixinsight" || state.host.engine === "siril")
+    (state.host.engine === "pixinsight" || state.host.engine === "siril" || state.host.engine === "saspro")
       ? { ...args, engine: state.host.engine }
       : args;
   const raw = (await app.callServerTool({ name, arguments: finalArgs })) as ToolResultLike;
   return { data: extractData<T>(raw), error: extractErrorMessage(raw), raw };
 }
 
-async function switchHostEngine(nextEngine: "pixinsight" | "siril"): Promise<void> {
+async function switchHostEngine(nextEngine: "pixinsight" | "siril" | "saspro"): Promise<void> {
   if (nextEngine === state.host.engine) return;
   const targetInfo = state.availableEngines.find((e) => e.engine === nextEngine);
-  const label = targetInfo?.displayName ?? (nextEngine === "siril" ? "Siril" : "PixInsight");
+  const label = targetInfo?.displayName ?? (nextEngine === "siril" ? "Siril" : nextEngine === "saspro" ? "SASpro" : "PixInsight");
   setBusy(t().busySwitchingEngine(label));
   try {
     const { raw, error } = await callTool<StudioInitData>("bifrost_app_switch_engine", { engine: nextEngine });
@@ -3162,7 +3163,7 @@ async function seekHistoryPosition(position: number): Promise<void> {
   if (!state.activeViewId) return;
   setBusy(t().busySeeking(position));
   try {
-    const { error } = state.host.engine === "siril"
+    const { error } = state.host.engine === "siril" || state.host.engine === "saspro"
       ? await callTool("seek_history", { viewId: state.activeViewId, position })
       : await callTool("seek_history", {
           target: { kind: "position", viewId: state.activeViewId, position },
@@ -4007,7 +4008,7 @@ function wireEvents(): void {
   $("engineSwitchGroup").addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-engine]");
     if (!btn?.dataset.engine) return;
-    if (btn.dataset.engine === "pixinsight" || btn.dataset.engine === "siril") {
+    if (btn.dataset.engine === "pixinsight" || btn.dataset.engine === "siril" || btn.dataset.engine === "saspro") {
       void switchHostEngine(btn.dataset.engine);
     }
   });

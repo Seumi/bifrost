@@ -8,10 +8,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BifrostClient } from "@bifrost/engine/bifrost/client";
 import type { BifrostPort } from "@bifrost/engine/bifrost/port";
 import type { SirilSessionManager } from "@bifrost/engine/bifrost/siril-session";
+import { SasproSessionManager } from "@bifrost/engine/bifrost/saspro-session";
 import { execPjsrJson, jsonContent, jsonErrorContent } from "@bifrost/engine/pjsr/exec";
 import { measureImageScript } from "@bifrost/engine/pjsr/measure-image";
 import { renderScript } from "@bifrost/engine/pjsr/render";
 import { renderCompareScript, exportDeliverableScript } from "@bifrost/engine/pjsr/advanced";
+import { queryFieldObjectsScript } from "@bifrost/engine/pjsr/catalogs";
+import { cloneImageScript, manageWindowsScript, setMaskScript } from "@bifrost/engine/pjsr/workspace";
 import { renderResultSchema } from "@bifrost/engine/pjsr/results";
 import { recordArtifact, withArtifactWrite } from "@bifrost/engine/application/artifacts";
 import { readActivePlan, summarizePlan } from "@bifrost/engine/application/plan-store";
@@ -23,20 +26,24 @@ import { registerWorkspaceTools } from "../tools/workspace.js";
 import { registerExportTools } from "../tools/export.js";
 import { registerAssetTools } from "../tools/assets.js";
 import { registerPlanTools } from "../tools/plan.js";
+import { registerSubframeTools } from "../tools/subframes.js";
 import { STUDIO_MIME_TYPE, STUDIO_RESOURCE_URI, type StudioHostInfo } from "../tools/studio.js";
 import { decodeImageDataUrl, registerRoiCaptureResource } from "../tools/roi-capture.js";
 import { registerSirilExclusiveTools } from "../siril/tools-core.js";
 import { SIRIL_HOST_INFO } from "../siril/tools-analysis.js";
+import { registerSasproExclusiveTools } from "../saspro/tools-core.js";
+import { SASPRO_HOST_INFO } from "../saspro/tools-analysis.js";
 
 declare const __BIFROST_VERSION__: string;
 declare const __BIFROST_ICON_URI__: string;
 const version = __BIFROST_VERSION__;
 const iconUri = __BIFROST_ICON_URI__;
 
-export type EngineName = "pixinsight" | "siril";
+export type EngineName = "pixinsight" | "siril" | "saspro";
 
 export interface UnifiedServerOptions extends ServerOptions {
   defaultEngine?: EngineName;
+  sasproSession?: SasproSessionManager;
 }
 
 const PIXINSIGHT_HOST_INFO: StudioHostInfo = {
@@ -67,9 +74,10 @@ const APP_ONLY_META: Record<string, unknown> = {
   ui: { visibility: ["app"] },
 };
 
-const engineParamSchema = z.enum(["pixinsight", "siril"]).optional()
-  .describe("Target engine ('pixinsight' or 'siril'); omit to use the currently active Bifrost engine");
+const engineParamSchema = z.enum(["pixinsight", "siril", "saspro"]).optional()
+  .describe("Target engine ('pixinsight', 'siril', or 'saspro'); omit to use the currently active Bifrost engine");
 const rectSchema = z.array(z.number()).length(4);
+const displayFunctionSchema = z.array(z.array(z.number()).length(5)).length(4);
 const stfModeSchema = z.enum(["auto", "auto_unlinked", "asis", "view"]);
 const inspectModeSchema = z.enum(["rgb", "r", "g", "b", "l", "clipping"]);
 const densityModeSchema = z.enum(["guided", "pro"]);
@@ -88,16 +96,25 @@ const imageListSchema = z.object({
 
 const flatMetricSchema = z.object({
   kind: z.enum([
-    "statistics", "noise", "gradient", "neutrality", "stars", "structure_color", "regions",
-    "psf", "histogram", "wcs",
+    "statistics", "noise", "noise_spectrum", "color_spectrum", "diff_audit", "channel_regression", "artifact_scan",
+    "gradient", "neutrality", "stars", "structure_color", "regions", "psf", "histogram", "wcs",
   ]),
   gridSize: z.number().int().min(2).max(9).optional(),
   boxFraction: z.number().min(0.01).max(0.2).optional(),
-  mode: z.enum(["linear", "poststretch"]).optional(),
+  mode: z.enum(["linear", "poststretch", "pcs_continuum", "hdr_scale"]).optional(),
   signalChannel: z.enum(["R", "G", "B"]).optional(),
   targetSamples: z.number().int().min(1).max(1000000).optional(),
   maxStars: z.number().int().min(10).max(5000).optional(),
   rect: rectSchema.optional(),
+  baselineViewId: z.string().min(1).optional(),
+  truthViewId: z.string().min(1).optional(),
+  referenceViewId: z.string().min(1).optional(),
+  referencePath: z.string().min(1).optional(),
+  includeBackground: z.boolean().optional(),
+  maxTrails: z.number().int().min(1).max(32).optional(),
+  trailSnrThreshold: z.number().min(3).max(30).optional(),
+  maxHaloStars: z.number().int().min(1).max(32).optional(),
+  maxHaloRadiusPx: z.number().int().min(30).max(300).optional(),
   tileGrid: z.number().int().min(2).max(12).optional(),
   regions: z.array(z.object({ name: z.string().min(1), rect: rectSchema }).strict()).min(1).max(32).optional(),
   maskViewId: z.string().min(1).optional(),
@@ -201,8 +218,8 @@ function toRectTuple(rect: number[] | undefined): [number, number, number, numbe
 }
 
 /**
- * Unified Bifrost MCP server combining PixInsight AND Siril behind ONE single
- * `Bifrost Studio` darkroom workbench with seamless live engine switching.
+ * Unified Bifrost MCP server combining PixInsight, Siril 1.4+, AND Seti Astro Suite Pro 2.x
+ * behind ONE server with seamless live engine switching.
  */
 export function createUnifiedServer(
   piClient: BifrostClient,
@@ -211,6 +228,7 @@ export function createUnifiedServer(
 ): McpServer {
   const enabled = optionalTools(options);
   const studioEnabled = Boolean(options.studio);
+  const sasproSession = options.sasproSession ?? new SasproSessionManager();
   let activeEngine: EngineName = options.defaultEngine ?? "pixinsight";
   let latestComparison: Record<string, unknown> | null = null;
   let latestMedia: LocalMediaItem[] = [];
@@ -222,19 +240,25 @@ export function createUnifiedServer(
   });
 
   const resolveEngine = (requested?: EngineName): EngineName => {
-    if (requested === "pixinsight" || requested === "siril") return requested;
+    if (requested === "pixinsight" || requested === "siril" || requested === "saspro") return requested;
     return activeEngine;
   };
 
-  const portFor = (engine: EngineName): BifrostPort => (engine === "siril" ? sirilSession : piClient);
+  const portFor = (engine: EngineName): BifrostPort =>
+    engine === "siril" ? sirilSession : engine === "saspro" ? sasproSession : piClient;
+
+  const hostInfoFor = (engine: EngineName): StudioHostInfo =>
+    engine === "siril" ? SIRIL_HOST_INFO : engine === "saspro" ? SASPRO_HOST_INFO : PIXINSIGHT_HOST_INFO;
 
   const probeEngineAvailability = async () => {
-    const [piInstances, sirilStatus] = await Promise.all([
+    const [piInstances, sirilStatus, sasproStatus] = await Promise.all([
       piClient.discoverInstances().catch(() => []),
       sirilSession.status().catch(() => null),
+      sasproSession.status().catch(() => null),
     ]);
     const piLive = piInstances.some((i) => i.live && i.compatible);
     const sirilLiveInst = sirilStatus?.instances.find((i) => i.live && i.compatible) ?? null;
+    const sasproLiveInst = sasproStatus?.instances.find((i) => i.live && i.compatible) ?? null;
     return [
       {
         engine: "pixinsight" as const,
@@ -247,6 +271,13 @@ export function createUnifiedServer(
         connected: Boolean(sirilLiveInst),
         ...(sirilLiveInst?.runtime?.mode ? { mode: sirilLiveInst.runtime.mode } : {}),
         cliAvailable: Boolean(sirilStatus?.sirilCliPath),
+      },
+      {
+        engine: "saspro" as const,
+        displayName: "SASpro",
+        connected: Boolean(sasproLiveInst),
+        ...(sasproLiveInst?.runtime?.mode ? { mode: sasproLiveInst.runtime.mode } : {}),
+        cliAvailable: Boolean(sasproStatus?.sasproBinaryPath),
       },
     ];
   };
@@ -271,7 +302,7 @@ export function createUnifiedServer(
   }) => {
     const eng = resolveEngine(params.engine);
     if (params.engine) activeEngine = params.engine;
-    const hostInfo = eng === "siril" ? SIRIL_HOST_INFO : PIXINSIGHT_HOST_INFO;
+    const hostInfo = hostInfoFor(eng);
     if (params.media !== undefined) {
       latestMedia = params.media.length > 0 ? await loadLocalMedia(params.media) : [];
     }
@@ -339,7 +370,7 @@ export function createUnifiedServer(
       const { images } = imageListSchema.parse(await target.request("image.list", {}));
       const comparison = buildComparison(images);
       const activeViewId = params.viewId ?? params.candidates?.[0]?.viewId ?? images[0]?.id ?? null;
-      const effectiveCompareB = params.compareViewId ?? params.candidates?.[1]?.viewId ?? (eng === "siril" && images.length > 1 ? images[1]!.id : null);
+      const effectiveCompareB = params.compareViewId ?? params.candidates?.[1]?.viewId ?? ((eng === "siril" || eng === "saspro") && images.length > 1 ? images[1]!.id : null);
       // Mark active engine as connected in availability list since bind() succeeded
       const updatedAvail = availableEngines.map((e) => e.engine === eng ? { ...e, connected: true } : e);
       return {
@@ -415,7 +446,7 @@ export function createUnifiedServer(
       {
         title: "Bifrost Studio",
         description:
-          "Unified PixInsight & Siril astrophotography darkroom workbench, A/B Split & Blink comparator, 3x3 Aberration Inspector, Sensor Tilt square, 32-bit Star Post-Processing Audit, and Processing Plan.",
+          "Unified PixInsight, Siril, and Seti Astro Suite Pro astrophotography darkroom workbench, A/B Split & Blink comparator, 3x3 Aberration Inspector, Sensor Tilt square, 32-bit Star Post-Processing Audit, and Processing Plan.",
         mimeType: STUDIO_MIME_TYPE,
         _meta: { ui: { prefersBorder: false } },
       },
@@ -430,20 +461,62 @@ export function createUnifiedServer(
     );
   }
 
-  // --- Shared Dual-Engine Tools (route cleanly to PixInsight or Siril) ---
+  // --- Shared 3-Engine Tools (route cleanly to PixInsight, Siril, or Seti Astro Suite Pro) ---
 
   defineTool(
     server,
     piClient,
     "list_open_images",
-    "List open images/views in PixInsight or active canvas + 32-bit snapshots in Siril.",
-    { engine: engineParamSchema, instanceId: z.number().int().positive().optional() },
-    async ({ engine, instanceId }) => {
+    "List open images/views in PixInsight, active canvas + 32-bit snapshots in Siril, or open documents + snapshots in Seti Astro Suite Pro. Defaults to compact summaries (pass verbose:true for full metadata).",
+    {
+      engine: engineParamSchema,
+      verbose: z.boolean().default(false).describe("Include full file paths, detailed metadata, and full runtime operation lists (default false)"),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({ engine, verbose, instanceId }) => {
       const eng = resolveEngine(engine);
       const source = portFor(eng);
       const target = source.bind ? await source.bind(instanceId) : source;
       const raw = await target.request("image.list", {}) as Record<string, unknown>;
-      return jsonContent({ ...raw, engine: eng, runtime: target.identity ?? null });
+      const rawImages = Array.isArray(raw.images) ? raw.images as Array<Record<string, unknown>> : [];
+      if (verbose) {
+        return jsonContent({ ...raw, engine: eng, runtime: target.identity ?? null });
+      }
+      const compactImages = rawImages.map((img) => {
+        const g = (img.geometry ?? {}) as { width?: number; height?: number; channels?: number };
+        const s = (img.sample ?? {}) as { bits?: number; floatingPoint?: boolean; color?: boolean };
+        const a = (img.astrometry ?? {}) as { hasSolution?: boolean };
+        const views = Array.isArray(img.views) ? img.views as Array<{ id: string; kind?: string }> : [];
+        const previews = views.filter((v) => v.kind === "preview").map((v) => v.id);
+        return {
+          id: String(img.id ?? ""),
+          size: `${g.width ?? 0}x${g.height ?? 0}`,
+          geometry: g,
+          channels: g.channels ?? 0,
+          bits: `${s.bits ?? 32}${s.floatingPoint ? "f" : "i"}`,
+          hasWcs: Boolean(a.hasSolution),
+          ...(img.iconic === true ? { iconic: true } : {}),
+          ...(img.isSnapshot === true ? { isSnapshot: true } : {}),
+          ...(img.isCurrent === true ? { isCurrent: true } : {}),
+          ...(img.hasMask === true ? { hasMask: true } : {}),
+          ...(previews.length > 0 ? { previews } : {}),
+        };
+      });
+      const compactRuntime = target.identity
+        ? { engine: eng, instanceId: target.identity.instanceId, sessionId: target.identity.sessionId }
+        : null;
+      const lines = compactImages.map((im) =>
+        `- **${im.id}**: ${im.size}, ${im.channels}ch, ${im.bits}` +
+        `${im.hasWcs ? ", WCS" : ""}${im.iconic ? ", iconic" : ""}${im.isSnapshot ? ", snapshot" : ""}` +
+        `${im.hasMask ? ", masked" : ""}${im.previews ? `; previews: ${im.previews.join(", ")}` : ""}`,
+      );
+      const text = compactImages.length === 0
+        ? `No images are currently open in ${eng}.`
+        : `Open images in ${eng} (${compactImages.length}):\n${lines.join("\n")}`;
+      return {
+        structuredContent: { data: { engine: eng, images: compactImages, runtime: compactRuntime } },
+        content: [{ type: "text" as const, text }],
+      };
     },
     false,
   );
@@ -452,10 +525,10 @@ export function createUnifiedServer(
     server,
     piClient,
     "inspect_image",
-    "Inspect full image metadata, geometry, bit depth, astrometry/WCS, statistics, and keywords on PixInsight or Siril.",
+    "Inspect full image metadata, geometry, bit depth, astrometry/WCS, statistics, and keywords on PixInsight, Siril, or Seti Astro Suite Pro.",
     {
       engine: engineParamSchema,
-      viewId: z.string().min(1).optional().describe("Target view/snapshot ID (Siril defaults to 'current'; PixInsight accepts viewId or imageId)"),
+      viewId: z.string().min(1).optional().describe("Target view/snapshot ID (Siril/SASpro default to 'current'; PixInsight accepts viewId or imageId)"),
       imageId: z.string().min(1).optional().describe("Alias for viewId (PixInsight compatibility)"),
       propertyIds: z.array(z.string().min(1)).max(100).default([]),
       includeKeywords: z.boolean().default(true),
@@ -465,7 +538,7 @@ export function createUnifiedServer(
       const eng = resolveEngine(engine);
       const source = portFor(eng);
       const target = source.bind ? await source.bind(instanceId) : source;
-      if (eng === "siril") {
+      if (eng === "siril" || eng === "saspro") {
         const data = await target.request("image.describe", {
           ...(viewId ?? imageId ? { viewId: viewId ?? imageId } : {}),
           includeKeywords,
@@ -483,7 +556,7 @@ export function createUnifiedServer(
     server,
     piClient,
     "open_image",
-    "Open an astronomical image file (XISF, FITS, TIFF, RAW, PNG, JPEG) in PixInsight or Siril.",
+    "Open an astronomical image file (XISF, FITS, TIFF, RAW, PNG, JPEG) in PixInsight, Siril, or Seti Astro Suite Pro.",
     {
       engine: engineParamSchema,
       filePath: z.string().min(1).describe("Absolute path to image file"),
@@ -502,6 +575,10 @@ export function createUnifiedServer(
         const data = await target.request("image.open", { filePath, setWorkingDir });
         return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: target.identity ?? null });
       }
+      if (eng === "saspro") {
+        const data = await target.request("image.open", { filePath });
+        return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: target.identity ?? null });
+      }
       const args: Record<string, string | boolean> = { path: filePath, copy, visible };
       if (imageId !== undefined) args.imageId = imageId;
       if (formatHints !== undefined) args.formatHints = formatHints;
@@ -510,15 +587,28 @@ export function createUnifiedServer(
     false,
   );
 
+  const deliverableItemSchema = z.object({
+    filePath: z.string().min(1),
+    bitDepth: z.enum(["8", "16", "32f"]).optional(),
+    bits: z.number().int().optional(),
+    iccProfile: z.string().min(1).optional(),
+    maxEdge: z.number().int().min(128).max(16384).optional(),
+    quality: z.number().int().min(10).max(100).optional(),
+    compression: z.enum(["zlib+sh", "zstd+sh", "lz4+sh", "lz4hc+sh", "zlib", "zstd", "lz4", "lz4hc", "none"]).optional(),
+    formatHints: z.string().optional(),
+  }).strict();
+
   defineTool(
     server,
     piClient,
     "save_image",
-    "Save an image in PixInsight (XISF/FITS/TIFF/PNG/JPEG, including non-destructive deliverable export) or Siril (FITS/TIFF/PNG/JPEG).",
+    "Save an image or batch-export multiple deliverables (`deliverables`) in PixInsight (XISF/FITS/TIFF/PNG/JPEG with sRGB ICC conversion/embedding), Siril, or Seti Astro Suite Pro. Receipts are stored under ~/.bifrost/ledgers/ (never polluting export folders).",
     {
       engine: engineParamSchema,
-      viewId: z.string().optional().describe("PixInsight: main view ID to save"),
-      filePath: z.string().min(1).describe("Output file path"),
+      viewId: z.string().optional().describe("PixInsight/SASpro: target view ID to save"),
+      filePath: z.string().min(1).optional().describe("Output file path (omit when using `deliverables`)"),
+      deliverables: z.array(deliverableItemSchema).min(1).max(8).optional()
+        .describe("Batch export multiple formats/resolutions in one call"),
       overwrite: z.boolean().default(false),
       strict: z.boolean().default(true),
       compression: z.enum(["zlib+sh", "zstd+sh", "lz4+sh", "lz4hc+sh", "zlib", "zstd", "lz4", "lz4hc", "none"]).default("zlib+sh"),
@@ -530,42 +620,99 @@ export function createUnifiedServer(
       quality: z.number().int().min(10).max(100).optional(),
       instanceId: z.number().int().positive().optional(),
     },
-    async ({ engine, viewId, filePath, overwrite, strict, compression, formatHints, bitDepth, bits, iccProfile, maxEdge, quality, instanceId }) => {
+    async ({ engine, viewId, filePath, deliverables, overwrite, strict, compression, formatHints, bitDepth, bits, iccProfile, maxEdge, quality, instanceId }) => {
       const eng = resolveEngine(engine);
       const source = portFor(eng);
       const bound = source.bind ? await source.bind(instanceId) : source;
-      if (eng === "siril") {
-        const data = await bound.request("image.save", {
+
+      const saveOne = async (item: {
+        filePath: string;
+        bitDepth?: "8" | "16" | "32f";
+        bits?: number;
+        iccProfile?: string;
+        maxEdge?: number;
+        quality?: number;
+        compression: string;
+        formatHints?: string;
+      }): Promise<Record<string, unknown>> => {
+        if (eng === "siril") {
+          const data = await bound.request("image.save", {
+            filePath: item.filePath,
+            ...(item.bits !== undefined ? { bits: item.bits } : {}),
+            ...(item.quality !== undefined ? { quality: item.quality } : {}),
+          }) as Record<string, unknown>;
+          return { ...data, engine: eng };
+        }
+        if (eng === "saspro") {
+          const data = await bound.request("image.save", {
+            ...(viewId ? { viewId } : {}),
+            filePath: item.filePath,
+            ...(item.bitDepth !== undefined ? { bitDepth: item.bitDepth } : {}),
+            ...(item.maxEdge !== undefined ? { maxEdge: item.maxEdge } : {}),
+            ...(item.quality !== undefined ? { quality: item.quality } : {}),
+            overwrite,
+          }) as Record<string, unknown>;
+          return { ...data, engine: eng };
+        }
+        if (!viewId) throw new Error("viewId is required for PixInsight save_image");
+        const isDeliverable = item.bitDepth !== undefined || item.iccProfile !== undefined || item.maxEdge !== undefined || item.quality !== undefined;
+        if (isDeliverable) {
+          return await withArtifactWrite(item.filePath, async () => {
+            const result = await execPjsrJson(bound, exportDeliverableScript({
+              viewId, outputPath: item.filePath, overwrite,
+              compression: item.compression,
+              ...(item.bitDepth !== undefined ? { bitDepth: item.bitDepth } : {}),
+              ...(item.iccProfile !== undefined ? { iccProfile: item.iccProfile } : {}),
+              ...(item.maxEdge !== undefined ? { maxEdge: item.maxEdge } : {}),
+              ...(item.quality !== undefined ? { quality: item.quality } : {}),
+            })) as Record<string, unknown>;
+            const artifact = await recordArtifact(item.filePath, null, { kind: "image" });
+            return { ...result, artifact, engine: eng };
+          });
+        }
+        const isXisf = extname(item.filePath).toLowerCase() === ".xisf";
+        const hints = item.formatHints ?? (isXisf ? (item.compression === "none" ? "compression-codec none" : `compression-codec ${item.compression}`) : "");
+        return await withArtifactWrite(item.filePath, async () => {
+          const saved = await bound.request("image.save", {
+            imageId: viewId, path: item.filePath, overwrite, strict, formatHints: hints,
+          }) as Record<string, unknown>;
+          const artifact = await recordArtifact(String(saved.path ?? item.filePath), (saved.source as never) ?? null, { kind: "image" });
+          return { ...saved, artifact, engine: eng };
+        });
+      };
+
+      try {
+        if (deliverables && deliverables.length > 0) {
+          const results: Array<Record<string, unknown>> = [];
+          for (const d of deliverables) {
+            results.push(await saveOne({
+              filePath: d.filePath,
+              ...(d.bitDepth !== undefined ? { bitDepth: d.bitDepth } : {}),
+              ...(d.bits !== undefined ? { bits: d.bits } : {}),
+              ...(d.iccProfile !== undefined ? { iccProfile: d.iccProfile } : {}),
+              ...(d.maxEdge !== undefined ? { maxEdge: d.maxEdge } : {}),
+              ...(d.quality !== undefined ? { quality: d.quality } : {}),
+              compression: d.compression ?? compression,
+              ...(d.formatHints !== undefined ? { formatHints: d.formatHints } : {}),
+            }));
+          }
+          return jsonContent({ engine: eng, viewId: viewId ?? null, deliverables: results, count: results.length });
+        }
+        if (!filePath) return jsonErrorContent(new Error("filePath or deliverables is required for save_image"));
+        const res = await saveOne({
           filePath,
+          ...(bitDepth !== undefined ? { bitDepth } : {}),
           ...(bits !== undefined ? { bits } : {}),
+          ...(iccProfile !== undefined ? { iccProfile } : {}),
+          ...(maxEdge !== undefined ? { maxEdge } : {}),
           ...(quality !== undefined ? { quality } : {}),
+          compression,
+          ...(formatHints !== undefined ? { formatHints } : {}),
         });
-        return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: bound.identity ?? null });
+        return jsonContent(res);
+      } catch (err) {
+        return jsonErrorContent(err);
       }
-      if (!viewId) return jsonErrorContent(new Error("viewId is required for PixInsight save_image"));
-      const isDeliverable = bitDepth !== undefined || iccProfile !== undefined || maxEdge !== undefined || quality !== undefined;
-      if (isDeliverable) {
-        return await withArtifactWrite(filePath, async () => {
-          const result = await execPjsrJson(bound, exportDeliverableScript({
-            viewId, outputPath: filePath, overwrite,
-            ...(bitDepth !== undefined ? { bitDepth } : {}),
-            ...(iccProfile !== undefined ? { iccProfile } : {}),
-            ...(maxEdge !== undefined ? { maxEdge } : {}),
-            ...(quality !== undefined ? { quality } : {}),
-          }));
-          const artifact = await recordArtifact(filePath, null, { kind: "image" });
-          return jsonContent({ ...(result as Record<string, unknown>), artifact });
-        });
-      }
-      const isXisf = extname(filePath).toLowerCase() === ".xisf";
-      const hints = formatHints ?? (isXisf ? (compression === "none" ? "compression-codec none" : `compression-codec ${compression}`) : "");
-      return await withArtifactWrite(filePath, async () => {
-        const saved = await bound.request("image.save", {
-          imageId: viewId, path: filePath, overwrite, strict, formatHints: hints,
-        }) as Record<string, unknown>;
-        const artifact = await recordArtifact(String(saved.path ?? filePath), (saved.source as never) ?? null, { kind: "image" });
-        return jsonContent({ ...saved, artifact });
-      });
     },
     false,
   );
@@ -574,7 +721,7 @@ export function createUnifiedServer(
     server,
     piClient,
     "get_history",
-    "Read processing history and undo/redo state on PixInsight or Siril.",
+    "Read processing history and undo/redo state on PixInsight, Siril, or Seti Astro Suite Pro.",
     {
       engine: engineParamSchema,
       viewId: z.string().min(1).optional(),
@@ -588,7 +735,7 @@ export function createUnifiedServer(
       const eng = resolveEngine(engine);
       const source = portFor(eng);
       const target = source.bind ? await source.bind(instanceId) : source;
-      if (eng === "siril") {
+      if (eng === "siril" || eng === "saspro") {
         const data = await target.request("history.get", viewId ? { viewId } : {});
         return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: target.identity ?? null });
       }
@@ -607,7 +754,7 @@ export function createUnifiedServer(
     server,
     piClient,
     "seek_history",
-    "Undo, redo, or jump to a history position/bookmark on PixInsight or Siril.",
+    "Undo, redo, or jump to a history position/bookmark on PixInsight, Siril, or Seti Astro Suite Pro.",
     {
       engine: engineParamSchema,
       target: z.union([
@@ -615,12 +762,12 @@ export function createUnifiedServer(
         z.object({ kind: z.literal("checkpoint"), checkpoint: z.record(z.unknown()) }).strict(),
       ]).optional().describe("PixInsight history navigation target"),
       viewId: z.string().min(1).optional(),
-      delta: z.number().int().min(-50).max(50).optional().describe("Siril relative undo/redo steps"),
-      position: z.number().int().nonnegative().optional().describe("Siril target history position"),
+      delta: z.number().int().min(-50).max(50).optional().describe("Siril/SASpro relative undo/redo steps"),
+      position: z.number().int().nonnegative().optional().describe("Siril/SASpro target history position"),
       saveUndoLabel: z.string().min(1).max(68).optional().describe("Siril: save named undo checkpoint"),
       instanceId: z.number().int().positive().optional(),
     },
-    async ({ engine, target: dest, delta, position, saveUndoLabel, instanceId }) => {
+    async ({ engine, target: dest, viewId, delta, position, saveUndoLabel, instanceId }) => {
       const eng = resolveEngine(engine);
       const source = portFor(eng);
       const bound = source.bind ? await source.bind(instanceId) : source;
@@ -631,6 +778,19 @@ export function createUnifiedServer(
           ...(delta !== undefined ? { delta } : {}),
           ...(pos !== undefined ? { position: pos } : {}),
         }));
+      }
+      if (eng === "saspro") {
+        const pos = position ?? (dest && dest.kind === "position" ? dest.position : undefined);
+        const resolvedVid = viewId ?? (dest && dest.kind === "position" ? dest.viewId : undefined);
+        return jsonContent({
+          ...(await bound.request("history.seek", {
+            ...(resolvedVid ? { viewId: resolvedVid } : {}),
+            ...(delta !== undefined ? { delta } : {}),
+            ...(pos !== undefined ? { position: pos } : {}),
+          }) as Record<string, unknown>),
+          engine: eng,
+          runtime: bound.identity ?? null,
+        });
       }
       if (!dest) return jsonErrorContent(new Error("target is required for PixInsight seek_history"));
       return jsonContent(
@@ -646,8 +806,12 @@ export function createUnifiedServer(
     server,
     piClient,
     "measure_image",
-    "Run 32-bit scientific measurements on PixInsight (native C++20 PCL + PJSR) or Siril (32-bit NumPy): " +
-      "histogram, noise, gradient, neutrality, psf (5-zone tilt square + 32-bit Star Post-Processing Artifact Audit), wcs, statistics.",
+    "Run 32-bit scientific measurements on PixInsight (native C++20 PCL + automatic PJSR fallback), Siril (32-bit NumPy), or Seti Astro Suite Pro (32-bit NumPy + astropy WCS): " +
+      "histogram, noise, noise_spectrum (4-scale CIE L*a*b* dark-pit/mottling/skewness + optional baselineViewId >35% over-smoothing check), " +
+      "color_spectrum (12-sector astro hue/sat/lum + Muddy-Chroma Index + C*(L*) washout + ∇h° banding + optional referencePath diff), " +
+      "diff_audit (baselineViewId vs candidate: SNR gain dB, nebula SSIM, dark-ringing moats, Pareto score, optional truthViewId Ha authenticity), " +
+      "channel_regression (Theil-Sen + Huber IRLS robust fit for PCS Ha-k*R & HDR scaling), " +
+      "artifact_scan (Radon satellite trail endpoints + 15-120px bright-star optical halos), gradient, neutrality, psf, wcs, statistics.",
     {
       engine: engineParamSchema,
       viewIds: z.array(z.string().min(1)).min(1).max(8),
@@ -659,7 +823,7 @@ export function createUnifiedServer(
       const source = portFor(eng);
       const bound = source.bind ? await source.bind(instanceId) : source;
 
-      if (eng === "siril") {
+      if (eng === "siril" || eng === "saspro") {
         let complete = true;
         const measurements: Array<Record<string, unknown>> = [];
         for (let idx = 0; idx < metrics.length; ++idx) {
@@ -668,6 +832,15 @@ export function createUnifiedServer(
           for (const viewId of viewIds) {
             const reqArgs: Record<string, unknown> = { viewId };
             if (m.rect) reqArgs.rect = [...m.rect];
+            if (m.baselineViewId !== undefined) reqArgs.baselineViewId = m.baselineViewId;
+            if (m.truthViewId !== undefined) reqArgs.truthViewId = m.truthViewId;
+            if (m.referenceViewId !== undefined) reqArgs.referenceViewId = m.referenceViewId;
+            if (m.referencePath !== undefined) reqArgs.referencePath = m.referencePath;
+            if (m.includeBackground !== undefined) reqArgs.includeBackground = m.includeBackground;
+            if (m.maxTrails !== undefined) reqArgs.maxTrails = m.maxTrails;
+            if (m.trailSnrThreshold !== undefined) reqArgs.trailSnrThreshold = m.trailSnrThreshold;
+            if (m.maxHaloStars !== undefined) reqArgs.maxHaloStars = m.maxHaloStars;
+            if (m.maxHaloRadiusPx !== undefined) reqArgs.maxHaloRadiusPx = m.maxHaloRadiusPx;
             if (m.includeLuminance !== undefined) reqArgs.includeLuminance = m.includeLuminance;
             if (m.gridSize !== undefined) reqArgs.gridSize = m.gridSize;
             if (m.boxFraction !== undefined) reqArgs.boxFraction = m.boxFraction;
@@ -692,23 +865,30 @@ export function createUnifiedServer(
         return complete ? res : { ...res, isError: true };
       }
 
-      // PixInsight path: native C++20 PCL ops + PJSR fallback
+      // PixInsight path: native C++20 PCL ops + automatic PJSR fallback for older modules
       const advertisedOps = new Set(bound.identity?.operations ?? []);
       const nativeOnly = new Set(["psf", "histogram", "wcs"]);
+      const hybridNativeMap: Record<string, string> = {
+        gradient: "native.image.gradient",
+        neutrality: "native.image.neutrality",
+        noise_spectrum: "native.image.noise_spectrum",
+        color_spectrum: "native.image.color_spectrum",
+        diff_audit: "native.image.diff_audit",
+        channel_regression: "native.image.channel_regression",
+        artifact_scan: "native.image.artifact_scan",
+      };
       const pjsrItems: Array<{ origIndex: number; metric: Record<string, unknown> }> = [];
       const measurements: Array<Record<string, unknown>> = [];
       let complete = true;
 
       for (let i = 0; i < metrics.length; ++i) {
         const m = metrics[i]!;
-        const nativeOp = m.kind === "psf" ? "native.image.psf"
-          : m.kind === "histogram" ? "native.image.histogram"
-            : m.kind === "wcs" ? "native.image.wcs"
-              : m.kind === "gradient" && advertisedOps.has("native.image.gradient") ? "native.image.gradient"
-                : m.kind === "neutrality" && advertisedOps.has("native.image.neutrality") ? "native.image.neutrality"
-                  : null;
-        if (nativeOp || nativeOnly.has(m.kind)) {
-          const op = nativeOp ?? `native.image.${m.kind}`;
+        const hybridOp = hybridNativeMap[m.kind];
+        const nativeOp = nativeOnly.has(m.kind) ? `native.image.${m.kind}`
+          : (hybridOp && advertisedOps.has(hybridOp)) ? hybridOp
+          : null;
+        if (nativeOp) {
+          let fellBack = false;
           for (const viewId of viewIds) {
             const reqArgs: Record<string, unknown> = { viewId };
             if (m.psfType) reqArgs.psfType = m.psfType;
@@ -717,6 +897,15 @@ export function createUnifiedServer(
             if (m.radialProfiles !== undefined) reqArgs.radialProfiles = m.radialProfiles;
             if (m.includeLuminance !== undefined) reqArgs.includeLuminance = m.includeLuminance;
             if (m.rect) reqArgs.rect = [...m.rect];
+            if (m.baselineViewId !== undefined) reqArgs.baselineViewId = m.baselineViewId;
+            if (m.truthViewId !== undefined) reqArgs.truthViewId = m.truthViewId;
+            if (m.referenceViewId !== undefined) reqArgs.referenceViewId = m.referenceViewId;
+            if (m.referencePath !== undefined) reqArgs.referencePath = m.referencePath;
+            if (m.includeBackground !== undefined) reqArgs.includeBackground = m.includeBackground;
+            if (m.maxTrails !== undefined) reqArgs.maxTrails = m.maxTrails;
+            if (m.trailSnrThreshold !== undefined) reqArgs.trailSnrThreshold = m.trailSnrThreshold;
+            if (m.maxHaloStars !== undefined) reqArgs.maxHaloStars = m.maxHaloStars;
+            if (m.maxHaloRadiusPx !== undefined) reqArgs.maxHaloRadiusPx = m.maxHaloRadiusPx;
             if (m.gridSize !== undefined) reqArgs.gridSize = m.gridSize;
             if (m.boxFraction !== undefined) reqArgs.boxFraction = m.boxFraction;
             if (m.mode !== undefined) reqArgs.mode = m.mode;
@@ -725,11 +914,23 @@ export function createUnifiedServer(
             if (m.pixelPoints) reqArgs.pixelPoints = m.pixelPoints;
             if (m.celestialPoints) reqArgs.celestialPoints = m.celestialPoints;
             try {
-              const data = await bound.request(op, reqArgs as never);
+              const data = await bound.request(nativeOp, reqArgs as never);
               measurements.push({ metricIndex: i, kind: m.kind, viewIds: [viewId], ok: true, data });
             } catch (err) {
+              const code = err && typeof err === "object" && "code" in err ? String((err as { code?: unknown }).code) : "";
+              const msg = err instanceof Error ? err.message : String(err);
+              if ((code === "UNKNOWN_OPERATION" || msg.includes("UNKNOWN_OPERATION")) && !nativeOnly.has(m.kind)) {
+                pjsrItems.push({ origIndex: i, metric: m as unknown as Record<string, unknown> });
+                fellBack = true;
+                break;
+              }
               complete = false;
-              measurements.push({ metricIndex: i, kind: m.kind, viewIds: [viewId], ok: false, error: { message: err instanceof Error ? err.message : String(err) } });
+              measurements.push({ metricIndex: i, kind: m.kind, viewIds: [viewId], ok: false, error: { message: msg } });
+            }
+          }
+          if (fellBack) {
+            for (let k = measurements.length - 1; k >= 0; --k) {
+              if (measurements[k]?.metricIndex === i) measurements.splice(k, 1);
             }
           }
         } else {
@@ -761,11 +962,11 @@ export function createUnifiedServer(
     server,
     piClient,
     "render_view",
-    "Render an image view or snapshot from PixInsight or Siril to a preview image (supports linked/unlinked STF, asis, 1:1 rect crop, and inline MCP image return).",
+    "Render an image view or snapshot from PixInsight, Siril, or Seti Astro Suite Pro to a preview image (supports linked/unlinked STF, asis, 1:1 rect crop, 2–4 view comparison plates on all 3 engines including local disk reference image paths, and inline MCP image return).",
     {
       engine: engineParamSchema,
       viewId: z.string().min(1).optional(),
-      viewIds: z.array(z.string().min(1)).min(2).max(4).optional().describe("PixInsight: 2-4 view side-by-side comparison plate"),
+      viewIds: z.array(z.string().min(1)).min(2).max(4).optional().describe("2–4 open views, snapshots, or local disk reference image paths (.jpg/.png/.tif — never double-stretched) rendered side-by-side in one labeled comparison plate"),
       labels: z.array(z.string().min(1)).max(4).optional(),
       columns: z.number().int().min(1).max(4).optional(),
       outputPath: z.string().optional(),
@@ -784,35 +985,53 @@ export function createUnifiedServer(
       const targetPath = outputPath ? resolve(outputPath) : join(tmpdir(), `bifrost-render-${randomUUID()}.jpg`);
       const started = Date.now();
       try {
-        if (eng === "pixinsight" && viewIds) {
-          const res = await execPjsrJson(bound, renderCompareScript({
-            viewIds, outputPath: targetPath,
-            ...(labels ? { labels } : {}),
-            stf: stf ?? "asis",
-            ...(rect ? { rect: toRectTuple(rect)! } : {}),
-            maxTileEdge: Math.min(2048, maxEdge ?? 900),
-            ...(columns ? { columns } : {}),
-            quality: quality ?? 93,
-          })) as Record<string, unknown>;
+        if (viewIds && viewIds.length >= 2) {
+          let res: Record<string, unknown>;
+          if (eng === "saspro" || eng === "siril") {
+            res = await bound.request("native.image.render", {
+              viewIds,
+              outputPath: targetPath,
+              ...(labels ? { labels } : {}),
+              stf: stf ?? "auto",
+              ...(rect ? { rect: [...rect] } : {}),
+              maxTileEdge: Math.min(2048, maxEdge ?? 900),
+              ...(columns !== undefined ? { columns } : {}),
+              quality: quality ?? 92,
+            }) as Record<string, unknown>;
+          } else {
+            res = await execPjsrJson(bound, renderCompareScript({
+              viewIds, outputPath: targetPath,
+              ...(labels ? { labels } : {}),
+              stf: stf ?? "asis",
+              ...(rect ? { rect: toRectTuple(rect)! } : {}),
+              maxTileEdge: Math.min(2048, maxEdge ?? 900),
+              ...(columns ? { columns } : {}),
+              quality: quality ?? 93,
+            })) as Record<string, unknown>;
+          }
           const bytes = await readFile(targetPath);
-          const meta = { ...res, bytes: bytes.length, renderMs: Date.now() - started, engine: eng };
+          const mimeType = typeof res.mimeType === "string" ? res.mimeType : "image/jpeg";
+          const meta = { ...res, bytes: bytes.length, renderMs: Date.now() - started, engine: eng, ...(keepFile ? { outputPath: targetPath } : {}) };
+          const useInline = inline ?? !keepFile;
           return {
             structuredContent: { data: meta },
-            content: [
-              { type: "image" as const, data: bytes.toString("base64"), mimeType: "image/jpeg" },
-              { type: "text" as const, text: JSON.stringify(meta) },
-            ],
+            content: useInline
+              ? [
+                  { type: "image" as const, data: bytes.toString("base64"), mimeType },
+                  { type: "text" as const, text: JSON.stringify(meta) },
+                ]
+              : [{ type: "text" as const, text: JSON.stringify(meta) }],
           };
         }
 
-        const resolvedViewId = viewId ?? (eng === "siril" ? "current" : "");
+        const resolvedViewId = viewId ?? (eng === "siril" || eng === "saspro" ? "current" : "");
         if (!resolvedViewId) return jsonErrorContent(new Error("viewId is required"));
         const effectiveStf = stf ?? "auto";
         const effectiveMaxEdge = maxEdge ?? 1600;
         const effectiveQuality = quality ?? 92;
 
         let raw: Record<string, unknown>;
-        const useNative = eng === "siril" || Boolean(bound.identity?.operations?.includes("native.image.render"));
+        const useNative = eng === "siril" || eng === "saspro" || Boolean(bound.identity?.operations?.includes("native.image.render"));
         if (useNative) {
           raw = await bound.request("native.image.render", {
             viewId: resolvedViewId,
@@ -855,6 +1074,107 @@ export function createUnifiedServer(
     false,
   );
 
+  defineTool(
+    server,
+    piClient,
+    "query_field_objects",
+    "Query installed offline astronomical catalogs against a WCS-solved view across PixInsight (40 built-in .xesd databases via ExtendedSources + Messier/NGC-IC CSV), " +
+      "Siril, or Seti Astro Suite Pro (installed CSV catalogs). Returns exact pixel (x, y) positions, angular sizes, magnitudes, and optional clean annotated JPEG overlay. " +
+      "Pass listCatalogs:true to list all available offline catalogs.",
+    {
+      engine: engineParamSchema,
+      viewId: z.string().min(1).optional().describe("Solved view/snapshot ID (Siril/SASpro default to 'current'; required for PI unless listCatalogs:true)"),
+      listCatalogs: z.boolean().default(false).describe("List installed offline catalogs instead of querying a view"),
+      catalogs: z.array(z.string().min(1)).max(42).optional().describe("Catalog IDs to query (e.g. ['Messier','NGC-IC','Sh2','LDN','Barnard','vdB','Open-Clusters'])"),
+      includeStars: z.boolean().default(false).describe("Include bright stars when catalogs is omitted"),
+      maxMagnitude: z.number().min(-5).max(30).optional(),
+      minDiameterArcmin: z.number().min(0).max(3600).optional(),
+      maxObjects: z.number().int().min(1).max(500).default(80),
+      includeOutsideMarginPx: z.number().min(0).max(5000).default(0),
+      renderAnnotatedPath: z.string().min(1).optional().describe("Optional absolute .jpg/.jpeg path for a clean labeled annotation overlay"),
+      annotateInline: z.boolean().default(false).describe("Return a clean labeled annotation JPEG overlay inline in MCP response"),
+      stf: stfModeSchema.default("auto"),
+      maxEdge: z.number().int().min(256).max(4096).default(2000),
+      quality: z.number().int().min(40).max(100).default(93),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({
+      engine, viewId, listCatalogs, catalogs, includeStars, maxMagnitude, minDiameterArcmin,
+      maxObjects, includeOutsideMarginPx, renderAnnotatedPath, annotateInline, stf, maxEdge, quality, instanceId,
+    }) => {
+      const eng = resolveEngine(engine);
+      const source = portFor(eng);
+      const bound = source.bind ? await source.bind(instanceId) : source;
+      const wantOverlay = Boolean(renderAnnotatedPath || annotateInline);
+      const keepFile = Boolean(renderAnnotatedPath);
+      const outPath = renderAnnotatedPath
+        ? resolve(renderAnnotatedPath)
+        : (wantOverlay ? join(tmpdir(), `bifrost-annotated-${randomUUID()}.jpg`) : undefined);
+      if (outPath) {
+        const ext = extname(outPath).toLowerCase();
+        if (ext !== ".jpg" && ext !== ".jpeg") {
+          return jsonErrorContent(new Error(`renderAnnotatedPath must end in .jpg or .jpeg (got '${ext || "(none)"}')`));
+        }
+      }
+      try {
+        let data: Record<string, unknown>;
+        if (eng === "siril" || eng === "saspro") {
+          data = await bound.request("native.image.catalog_objects", {
+            viewId: viewId ?? "current",
+            listCatalogs,
+            ...(catalogs ? { catalogs } : {}),
+            includeStars,
+            ...(maxMagnitude !== undefined ? { maxMagnitude } : {}),
+            ...(minDiameterArcmin !== undefined ? { minDiameterArcmin } : {}),
+            maxObjects,
+            includeOutsideMarginPx,
+            ...(outPath ? { renderAnnotatedPath: outPath } : {}),
+            stf,
+            maxEdge,
+            quality,
+          }) as Record<string, unknown>;
+        } else {
+          data = await execPjsrJson(bound, queryFieldObjectsScript({
+            ...(viewId !== undefined ? { viewId } : {}),
+            listCatalogs,
+            ...(catalogs !== undefined ? { catalogs } : {}),
+            includeStars,
+            ...(maxMagnitude !== undefined ? { maxMagnitude } : {}),
+            ...(minDiameterArcmin !== undefined ? { minDiameterArcmin } : {}),
+            maxObjects,
+            includeOutsideMarginPx,
+            ...(outPath !== undefined ? { renderAnnotatedPath: outPath } : {}),
+            stf,
+            maxEdge,
+            quality,
+          })) as Record<string, unknown>;
+        }
+        const payload = { ...data, engine: eng };
+        if (wantOverlay && outPath && (annotateInline || !keepFile)) {
+          const info = await stat(outPath);
+          if (info.isFile() && info.size > 0) {
+            const bytes = await readFile(outPath);
+            return {
+              structuredContent: { data: payload },
+              content: [
+                { type: "text" as const, text: JSON.stringify(payload) },
+                { type: "image" as const, data: bytes.toString("base64"), mimeType: "image/jpeg" },
+              ],
+            };
+          }
+        }
+        return jsonContent(payload);
+      } catch (err) {
+        return jsonErrorContent(err);
+      } finally {
+        if (outPath && !keepFile) {
+          try { await unlink(outPath); } catch {}
+        }
+      }
+    },
+    false,
+  );
+
   // --- Opt-in Unified Bifrost Studio Entrypoint (hidden unless BIFROST_ENABLE_STUDIO=1) ---
 
   if (studioEnabled) {
@@ -863,8 +1183,8 @@ export function createUnifiedServer(
     server,
     piClient,
     "open_studio",
-    "Open or update the unified Bifrost Studio astrophotography darkroom workbench supporting BOTH PixInsight and Siril inside one workspace. " +
-      "Users can switch engines live between PixInsight and Siril right inside the Studio topbar.",
+    "Open or update the unified Bifrost Studio astrophotography darkroom workbench supporting PixInsight, Siril, and Seti Astro Suite Pro inside one workspace. " +
+      "Users can switch engines live right inside the Studio topbar.",
     {
       engine: engineParamSchema,
       viewId: z.string().min(1).optional(),
@@ -954,7 +1274,7 @@ export function createUnifiedServer(
       const targetPath = join(tmpdir(), `bifrost-app-${randomUUID()}.jpg`);
       try {
         const bound = source.bind ? await source.bind() : source;
-        const useNative = eng === "siril" || Boolean(bound.identity?.operations?.includes("native.image.render"));
+        const useNative = eng === "siril" || eng === "saspro" || Boolean(bound.identity?.operations?.includes("native.image.render"));
         let raw: Record<string, unknown>;
         if (useNative) {
           raw = await bound.request("native.image.render", {
@@ -1036,9 +1356,9 @@ export function createUnifiedServer(
     server,
     piClient,
     "bifrost_app_switch_engine",
-    "App-only instant engine switcher for Bifrost Studio (switches live between PixInsight and Siril).",
+    "App-only instant engine switcher for Bifrost Studio (switches live between PixInsight, Siril, and Seti Astro Suite Pro).",
     {
-      engine: z.enum(["pixinsight", "siril"]).describe("Target engine to activate in Bifrost Studio"),
+      engine: z.enum(["pixinsight", "siril", "saspro"]).describe("Target engine to activate in Bifrost Studio"),
     },
     async ({ engine }) => {
       activeEngine = engine;
@@ -1049,16 +1369,204 @@ export function createUnifiedServer(
   );
   }
 
+  // --- Shared Multi-Engine Window, Mask & Snapshot Tools ---
+
+  defineTool(
+    server,
+    piClient,
+    "clone_image",
+    "Duplicate an open image window into a new view ID on PixInsight or Seti Astro Suite Pro, preserving 32-bit pixels, FITS keywords, and WCS.",
+    {
+      engine: z.enum(["pixinsight", "saspro"]).optional().describe("Target engine ('pixinsight' or 'saspro'); defaults to active engine when saspro, else pixinsight"),
+      viewId: z.string().min(1).optional().describe("Source view ID to clone (required on PixInsight; defaults to active doc on SASpro)"),
+      newId: z.string().min(1).describe("Destination image window ID / name"),
+      visible: z.boolean().default(true).describe("PixInsight: show cloned window"),
+      iconic: z.boolean().default(false).describe("PixInsight: iconize cloned window"),
+      overwrite: z.boolean().default(false).describe("Force-close existing window with newId if present"),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({ engine, viewId, newId, visible, iconic, overwrite, instanceId }) => {
+      const eng = engine ?? (activeEngine === "saspro" ? "saspro" : "pixinsight");
+      try {
+        if (eng === "saspro") {
+          const bound = await sasproSession.bind(instanceId);
+          const data = await bound.request("image.clone", { ...(viewId ? { viewId } : {}), newId, overwrite });
+          return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: bound.identity ?? null });
+        }
+        if (!viewId) return jsonErrorContent(new Error("viewId is required for PixInsight clone_image"));
+        const bound = await piClient.bind(instanceId);
+        const data = await execPjsrJson(bound, cloneImageScript(viewId, newId, { visible, iconic, overwrite }));
+        return jsonContent({ ...(data as Record<string, unknown>), engine: eng });
+      } catch (err) {
+        return jsonErrorContent(err);
+      }
+    },
+    false,
+  );
+
+  defineTool(
+    server,
+    piClient,
+    "set_mask",
+    "Attach, invert, enable/disable, hide/show, or remove a mask on an open image window in PixInsight or Seti Astro Suite Pro.",
+    {
+      engine: z.enum(["pixinsight", "saspro"]).optional().describe("Target engine ('pixinsight' or 'saspro'); defaults to active engine when saspro, else pixinsight"),
+      viewId: z.string().min(1).optional().describe("Target image window ID (required on PixInsight; defaults to active doc on SASpro)"),
+      maskViewId: z.string().min(1).optional().describe("Mask view/snapshot ID to attach"),
+      remove: z.boolean().default(false).describe("Set true to remove the current mask"),
+      enabled: z.boolean().optional().describe("PixInsight: enable or disable mask protection"),
+      inverted: z.boolean().optional().describe("Invert mask"),
+      showMask: z.boolean().optional().describe("PixInsight: show or hide red mask overlay"),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({ engine, viewId, maskViewId, remove, enabled: maskEnabled, inverted, showMask, instanceId }) => {
+      const eng = engine ?? (activeEngine === "saspro" ? "saspro" : "pixinsight");
+      try {
+        if (eng === "saspro") {
+          const bound = await sasproSession.bind(instanceId);
+          const data = await bound.request("mask.set", {
+            ...(viewId ? { viewId } : {}),
+            ...(maskViewId ? { maskViewId } : {}),
+            remove,
+            inverted: Boolean(inverted),
+          });
+          return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: bound.identity ?? null });
+        }
+        if (!viewId) return jsonErrorContent(new Error("viewId is required for PixInsight set_mask"));
+        const bound = await piClient.bind(instanceId);
+        const data = await execPjsrJson(bound, setMaskScript(viewId, { maskViewId, remove, enabled: maskEnabled, inverted, showMask }));
+        return jsonContent({ ...(data as Record<string, unknown>), engine: eng });
+      } catch (err) {
+        return jsonErrorContent(err);
+      }
+    },
+    false,
+  );
+
+  defineTool(
+    server,
+    piClient,
+    "manage_windows",
+    "Close (closeIds, closeMatching glob wildcards with keepIds whitelist, or closeAllExcept, non-blocking), activate/rename (SASpro), iconize/show/arrangeIcons grid (PixInsight), update live GUI STF/autostretch, or gracefully quit PixInsight (quitHost) without blocking modals.",
+    {
+      engine: z.enum(["pixinsight", "saspro"]).optional().describe("Target engine ('pixinsight' or 'saspro'); defaults to active engine when saspro, else pixinsight"),
+      closeIds: z.array(z.string().min(1)).max(64).default([]),
+      closeAllExcept: z.array(z.string().min(1)).max(64).optional(),
+      closeMatching: z.array(z.string().min(1)).max(32).optional().describe("Close open windows matching glob patterns (e.g. ['tmp_*', '*_trial']), respecting keepIds"),
+      keepIds: z.array(z.string().min(1)).max(64).optional().describe("Whitelist of window IDs never closed by closeMatching"),
+      discardUnsavedChanges: z.boolean().default(true),
+      activateId: z.string().min(1).optional().describe("SASpro: activate document window"),
+      rename: z.object({ viewId: z.string().min(1), newName: z.string().min(1) }).strict().optional().describe("SASpro: rename document"),
+      iconizeIds: z.array(z.string().min(1)).max(64).default([]),
+      showIds: z.array(z.string().min(1)).max(64).default([]),
+      arrangeIcons: z.object({
+        edge: z.enum(["left", "right", "bottom"]).default("left"),
+        startX: z.number().int().min(0).max(8000).optional(),
+        startY: z.number().int().min(0).max(8000).optional(),
+        spacingX: z.number().int().min(60).max(1000).optional(),
+        spacingY: z.number().int().min(24).max(400).optional(),
+        maxRows: z.number().int().min(1).max(64).optional(),
+        onlyIconic: z.boolean().default(true),
+      }).strict().optional().describe("PixInsight: arrange iconized windows into a clean desktop grid"),
+      stfIds: z.array(z.string().min(1)).max(64).default([]),
+      stfMode: z.enum(["auto", "auto_unlinked", "reset", "explicit"]).default("auto"),
+      shadowsClipping: z.number().min(-10).max(10).optional(),
+      targetBackground: z.number().min(0.01).max(0.95).optional(),
+      displayFunction: displayFunctionSchema.optional(),
+      quitHost: z.object({
+        confirm: z.literal(true),
+        discardUnsavedChanges: z.boolean().default(false),
+      }).strict().optional().describe("PixInsight: graceful shutdown after closing open windows (requires confirm:true)"),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({ engine, closeIds, closeAllExcept, closeMatching, keepIds, discardUnsavedChanges, activateId, rename, iconizeIds, showIds, arrangeIcons, stfIds, stfMode, shadowsClipping, targetBackground, displayFunction, quitHost, instanceId }) => {
+      const eng = engine ?? (activeEngine === "saspro" ? "saspro" : "pixinsight");
+      try {
+        if (eng === "saspro") {
+          const bound = await sasproSession.bind(instanceId);
+          const data = await bound.request("image.manage", {
+            closeIds,
+            ...(closeAllExcept !== undefined ? { closeAllExcept } : {}),
+            ...(closeMatching !== undefined ? { closeMatching } : {}),
+            ...(keepIds !== undefined ? { keepIds } : {}),
+            ...(activateId ? { activateId } : {}),
+            ...(rename ? { rename } : {}),
+            stfIds,
+            stfMode: stfMode === "explicit" ? "auto" : stfMode,
+            ...(targetBackground !== undefined ? { targetBackground } : {}),
+            ...(shadowsClipping !== undefined ? { shadowsClipping } : {}),
+          });
+          return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: bound.identity ?? null });
+        }
+        const bound = await piClient.bind(instanceId);
+        const data = await execPjsrJson(bound, manageWindowsScript({
+          closeIds,
+          ...(closeAllExcept !== undefined ? { closeAllExcept } : {}),
+          ...(closeMatching !== undefined ? { closeMatching } : {}),
+          ...(keepIds !== undefined ? { keepIds } : {}),
+          discardUnsavedChanges,
+          iconizeIds,
+          showIds,
+          ...(arrangeIcons !== undefined ? { arrangeIcons } : {}),
+          stfIds,
+          stfMode,
+          ...(shadowsClipping !== undefined ? { shadowsClipping } : {}),
+          ...(targetBackground !== undefined ? { targetBackground } : {}),
+          ...(displayFunction !== undefined ? { displayFunction } : {}),
+          ...(quitHost !== undefined ? { quitHost } : {}),
+        }));
+        return jsonContent({ ...(data as Record<string, unknown>), engine: eng });
+      } catch (err) {
+        return jsonErrorContent(err);
+      }
+    },
+    false,
+  );
+
+  defineTool(
+    server,
+    sirilSession,
+    "manage_snapshots",
+    "Create, list, restore, or delete lossless 32-bit virtual snapshots on Siril or Seti Astro Suite Pro for instant A/B rendering, quantitative deltas, and safe rollbacks.",
+    {
+      engine: z.enum(["siril", "saspro"]).optional().describe("Target engine ('siril' or 'saspro'); defaults to active engine when saspro, else siril"),
+      action: z.enum(["list", "create", "restore", "delete"]).describe("Snapshot operation"),
+      name: z.string().min(1).max(120).optional().describe("Snapshot name/ID"),
+      viewId: z.string().min(1).optional().describe("SASpro: target document ID for create/restore"),
+      openAsNew: z.boolean().default(false).describe("SASpro: open restored snapshot as a new document"),
+      note: z.string().max(600).optional().describe("Optional short note describing the processing stage"),
+      instanceId: z.number().int().positive().optional(),
+    },
+    async ({ engine, action, name, viewId, openAsNew, note, instanceId }) => {
+      const eng = engine ?? (activeEngine === "saspro" ? "saspro" : "siril");
+      const source = eng === "saspro" ? sasproSession : sirilSession;
+      try {
+        const bound = await source.bind(instanceId);
+        const data = await bound.request(`snapshot.${action}`, {
+          ...(name ? { name } : {}),
+          ...(viewId && eng === "saspro" ? { viewId } : {}),
+          ...(openAsNew && eng === "saspro" ? { openAsNew } : {}),
+          ...(note ? { note } : {}),
+        });
+        return jsonContent({ ...(data as Record<string, unknown>), engine: eng, runtime: bound.identity ?? null });
+      } catch (err) {
+        return jsonErrorContent(err);
+      }
+    },
+    false,
+  );
+
   defineTool(
     server,
     piClient,
     "list_instances",
-    "Discover all live PixInsight AND Siril (Live GUI & headless siril-cli) Bifrost instances, switch the active default engine, or start/stop the managed Siril CLI worker.",
+    "Discover all live PixInsight, Siril (Live GUI & headless siril-cli), AND Seti Astro Suite Pro (Live GUI & headless CLI) Bifrost instances, switch the active default engine, or trigger Siril/SASpro lifecycle actions.",
     {
-      setActiveEngine: z.enum(["pixinsight", "siril"]).optional().describe("Switch the default active engine for subsequent calls"),
+      setActiveEngine: z.enum(["pixinsight", "siril", "saspro"]).optional().describe("Switch the default active engine for subsequent calls"),
       sirilAction: z.enum(["none", "spawn_cli", "stop_cli", "auto"]).default("none").describe("Optional lifecycle action for Siril CLI worker"),
+      sasproAction: z.enum(["none", "attach_gui", "detach_gui", "auto"]).default("none").describe("Optional lifecycle action for Seti Astro Suite Pro GUI bridge"),
     },
-    async ({ setActiveEngine, sirilAction }) => {
+    async ({ setActiveEngine, sirilAction, sasproAction }) => {
       if (setActiveEngine) activeEngine = setActiveEngine;
       let spawnedSlot: number | undefined;
       let stoppedCli: boolean | undefined;
@@ -1066,12 +1574,37 @@ export function createUnifiedServer(
       else if (sirilAction === "stop_cli") stoppedCli = await sirilSession.stopHeadlessCli();
       else if (sirilAction === "auto") sirilSession.selectInstance(null);
 
-      const [piInstances, sirilStatus] = await Promise.all([
+      let attachedSasproSlot: number | undefined;
+      let detachedSaspro: boolean | undefined;
+      if (sasproAction === "attach_gui") attachedSasproSlot = await sasproSession.attachGui();
+      else if (sasproAction === "detach_gui") detachedSaspro = await sasproSession.detachBridge();
+      else if (sasproAction === "auto") sasproSession.selectInstance(null);
+
+      const heartbeatStarted = Date.now();
+      const [piInstances, sirilStatus, sasproStatus] = await Promise.all([
         piClient.discoverInstances().catch(() => []),
         sirilSession.status(),
+        sasproSession.status(),
       ]);
+      const heartbeatMs = Date.now() - heartbeatStarted;
+      const health = {
+        heartbeatMs,
+        pixinsight: piInstances.map((i) => ({
+          instanceId: i.instanceId, live: i.live, state: i.runtime?.state ?? (i.live ? "unknown" : "down"),
+          activeRequestId: i.runtime?.activeId || null, busy: i.runtime?.state === "executing",
+        })),
+        siril: sirilStatus.instances.map((i) => ({
+          instanceId: i.instanceId, live: i.live, mode: i.runtime?.mode ?? null,
+          state: i.runtime?.state ?? (i.live ? "unknown" : "down"), busy: i.runtime?.state === "executing",
+        })),
+        saspro: sasproStatus.instances.map((i) => ({
+          instanceId: i.instanceId, live: i.live, state: i.runtime?.state ?? (i.live ? "unknown" : "down"),
+          busy: i.runtime?.state === "executing",
+        })),
+      };
       return jsonContent({
         activeEngine,
+        health,
         pixinsight: {
           homeDir: piClient.getHomeDir(),
           defaultInstanceId: piClient.getInstanceId(),
@@ -1083,6 +1616,11 @@ export function createUnifiedServer(
           ...(spawnedSlot !== undefined ? { spawnedSlot } : {}),
           ...(stoppedCli !== undefined ? { stopped: stoppedCli } : {}),
         },
+        saspro: {
+          ...sasproStatus,
+          ...(attachedSasproSlot !== undefined ? { attachedSlot: attachedSasproSlot } : {}),
+          ...(detachedSaspro !== undefined ? { detached: detachedSaspro } : {}),
+        },
       });
     },
     false,
@@ -1093,15 +1631,21 @@ export function createUnifiedServer(
     registerPlanTools(server, piClient);
   }
 
+  // --- Engine-Agnostic Subframe Batch Inspector ---
+  registerSubframeTools(server, piClient);
+
   // --- PixInsight-Exclusive Tools ---
-  registerPixInsightExclusiveImageTools(server, piClient);
+  registerPixInsightExclusiveImageTools(server, piClient, { includeWindowMaskTools: false });
   registerProcessingTools(server, piClient);
   registerWorkspaceTools(server, piClient);
   if (enabled.has("export_container")) registerExportTools(server, piClient);
   if (enabled.has("discover_assets")) registerAssetTools(server, piClient);
 
   // --- Siril-Exclusive Tools ---
-  registerSirilExclusiveTools(server, sirilSession);
+  registerSirilExclusiveTools(server, sirilSession, { includeSnapshots: false });
+
+  // --- Seti Astro Suite Pro-Exclusive Tools ---
+  registerSasproExclusiveTools(server, sasproSession);
 
   return server;
 }

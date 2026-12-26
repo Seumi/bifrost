@@ -1,7 +1,7 @@
 {
   "name": "bifrost-pixinsight",
-  "version": "0.4.0",
-  "description": "Bifrost PixInsight — Native PixInsight runtime, bifrost/2 UDS/Named Pipe IPC client, and AI-native MCP server",
+  "version": "0.5.0",
+  "description": "Bifrost — Multi-engine astrophotography MCP server & bifrost/2 IPC bridge for PixInsight 1.9.2+, Siril 1.4+, and Seti Astro Suite Pro 2.0+",
   "type": "module",
   "workspaces": [
     "packages/contracts",
@@ -13,12 +13,14 @@
     "bifrost": "build/unified-index.js",
     "bifrost-pixinsight": "build/index.js",
     "bifrost-siril": "build/siril-index.js",
+    "bifrost-saspro": "build/saspro-index.js",
     "bifrost-mcp": "build/index.js"
   },
   "files": [
     "build",
     "integrations/skills",
     "runtime/siril",
+    "runtime/saspro",
     "runtime/bifrost/assets/bifrost-icon.svg",
     "README.md",
     "README.zh-CN.md",
@@ -55,12 +57,16 @@
     "bifrost:probe": "node tooling/bifrost/probe.mjs",
     "bifrost:smoke": "node tooling/bifrost/probe.mjs --smoke",
     "siril:install": "node tooling/siril/install.mjs",
+    "saspro:install": "node tooling/saspro/install.mjs",
     "skill:install": "node integrations/skills/install.mjs",
     "skill:verify": "node integrations/skills/install.mjs --check",
     "skill:sync": "node tooling/knowledge/sync-skill-facts.mjs --write"
   },
   "keywords": [
     "pixinsight",
+    "siril",
+    "seti-astro-suite-pro",
+    "saspro",
     "bifrost",
     "mcp",
     "astrophotography",

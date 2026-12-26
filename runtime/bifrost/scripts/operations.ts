@@ -14,9 +14,14 @@ import { historySeek } from "./commands/history-seek.js";
 import { historyCheckpoint } from "./commands/history-checkpoint.js";
 import { historyRestore } from "./commands/history-restore.js";
 import {
+  nativeImageArtifactScan,
+  nativeImageChannelRegression,
+  nativeImageColorSpectrum,
+  nativeImageDiffAudit,
   nativeImageGradient,
   nativeImageHistogram,
   nativeImageNeutrality,
+  nativeImageNoiseSpectrum,
   nativeImagePsf,
   nativeImageRender,
   nativeImageWcs,
@@ -32,6 +37,8 @@ export const registry: readonly RegisteredOperation[] = [
   historyDescribe, historySeek, historyCheckpoint, historyRestore, historyList,
   nativeProcessCatalog, nativeProcessMetadata, nativeImagePsf, nativeImageHistogram,
   nativeImageWcs, nativeImageRender, nativeImageGradient, nativeImageNeutrality,
+  nativeImageNoiseSpectrum, nativeImageColorSpectrum, nativeImageDiffAudit,
+  nativeImageChannelRegression, nativeImageArtifactScan,
 ];
 
 export function getOperation(name: string): RegisteredOperation | undefined {

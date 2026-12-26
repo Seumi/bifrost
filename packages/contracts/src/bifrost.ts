@@ -35,7 +35,7 @@ export type BifrostResponse = {
 export interface BifrostRuntime {
   protocol: typeof BIFROST_PROTOCOL;
   runtime: "Bifrost";
-  engine?: "pixinsight" | "siril";
+  engine?: "pixinsight" | "siril" | "saspro";
   mode?: "gui" | "cli";
   version: string;
   buildId: string;
@@ -86,7 +86,7 @@ const responseSchema = z.discriminatedUnion("outcome", [
 const runtimeSchema = z.object({
   protocol: z.literal(BIFROST_PROTOCOL),
   runtime: z.literal("Bifrost"),
-  engine: z.enum(["pixinsight", "siril"]).optional(),
+  engine: z.enum(["pixinsight", "siril", "saspro"]).optional(),
   mode: z.enum(["gui", "cli"]).optional(),
   version: z.string().min(1),
   buildId: z.string().min(1),

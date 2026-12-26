@@ -1,14 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { recordArtifact, withArtifactWrite } from "../build/application/artifacts.js";
+import { recordArtifact, resolveLedgerPath, withArtifactWrite } from "../build/application/artifacts.js";
 import { registerImageManagementTools } from "../build/tools/image-management.js";
 
-test("artifact receipts retain distinct versions when an output path is reused", async (t) => {
+test("artifact receipts retain distinct versions in centralized ~/.bifrost/ledgers without polluting export dir", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "sothis-artifact-test-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ledgerDir = await mkdtemp(join(tmpdir(), "bifrost-ledger-test-"));
+  const prevLedgerDir = process.env.BIFROST_LEDGER_DIR;
+  process.env.BIFROST_LEDGER_DIR = ledgerDir;
+  t.after(async () => {
+    if (prevLedgerDir === undefined) delete process.env.BIFROST_LEDGER_DIR;
+    else process.env.BIFROST_LEDGER_DIR = prevLedgerDir;
+    await rm(dir, { recursive: true, force: true });
+    await rm(ledgerDir, { recursive: true, force: true });
+  });
   const file = join(dir, "final.xisf");
   await writeFile(file, "version-a");
   const first = await recordArtifact(file, { viewUniqueId: "a", historyPosition: 2 }, { kind: "image" });
@@ -16,7 +25,9 @@ test("artifact receipts retain distinct versions when an output path is reused",
   const second = await recordArtifact(file, { viewUniqueId: "b", historyPosition: 2 }, { kind: "image" });
   assert.notEqual(first.sha256, second.sha256);
   assert.notEqual(first.artifactId, second.artifactId);
-  const records = (await readFile(file + ".sothis.jsonl", "utf8")).trim().split("\n").map(JSON.parse);
+  assert.equal(existsSync(file + ".sothis.jsonl"), false, "Export folder must not be polluted by sidecar .sothis.jsonl");
+  assert.equal(first.ledgerPath, resolveLedgerPath(file));
+  const records = (await readFile(first.ledgerPath, "utf8")).trim().split("\n").map(JSON.parse);
   assert.deepEqual(records.map((r) => r.source.viewUniqueId), ["a", "b"]);
   assert.equal(second.pixelEqualityChecked, false);
 });

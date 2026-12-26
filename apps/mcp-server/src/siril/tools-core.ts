@@ -10,7 +10,13 @@ const rectSchema = z.array(z.number()).length(4);
  * Siril-exclusive tools (no name collisions with PixInsight), shared cleanly by both
  * standalone `bifrost-siril` and the Unified `bifrost` MCP server.
  */
-export function registerSirilExclusiveTools(server: McpServer, session: SirilSessionManager): void {
+export function registerSirilExclusiveTools(
+  server: McpServer,
+  session: SirilSessionManager,
+  options: { includeSnapshots?: boolean } = {},
+): void {
+  const includeSnapshots = options.includeSnapshots !== false;
+  if (includeSnapshots) {
   defineTool(
     server,
     session,
@@ -30,6 +36,7 @@ export function registerSirilExclusiveTools(server: McpServer, session: SirilSes
       return jsonContent({ ...(data as Record<string, unknown>), runtime: target.identity ?? null });
     },
   );
+  }
 
   defineTool(
     server,
@@ -192,11 +199,36 @@ export function registerSirilCoreTools(server: McpServer, session: SirilSessionM
     server,
     session,
     "list_open_images",
-    "List the active image currently loaded in Siril, all Bifrost 32-bit virtual snapshots (for A/B & multi-grid comparison), working directory, and loaded sequence summary.",
-    {},
-    async (_args, target) => {
-      const data = await target.request("image.list", {});
-      return jsonContent({ ...(data as Record<string, unknown>), runtime: target.identity ?? null });
+    "List the active image currently loaded in Siril and all 32-bit virtual snapshots. Defaults to a compact summary (pass verbose:true for full paths and runtime operations).",
+    {
+      verbose: z.boolean().default(false).describe("Include full file paths, working directory, sequence details, and full runtime identity (default false)"),
+    },
+    async ({ verbose }, target) => {
+      const raw = await target.request("image.list", {}) as Record<string, unknown>;
+      if (verbose) return jsonContent({ ...raw, runtime: target.identity ?? null });
+      const rawImages = Array.isArray(raw.images) ? raw.images as Array<Record<string, unknown>> : [];
+      const compactImages = rawImages.map((img) => {
+        const g = (img.geometry ?? {}) as { width?: number; height?: number; channels?: number };
+        const s = (img.sample ?? {}) as { bits?: number; floatingPoint?: boolean };
+        const a = (img.astrometry ?? {}) as { hasSolution?: boolean };
+        return {
+          id: String(img.id ?? ""),
+          size: `${g.width ?? 0}x${g.height ?? 0}`,
+          geometry: g,
+          channels: g.channels ?? 0,
+          bits: `${s.bits ?? 32}${s.floatingPoint ? "f" : "i"}`,
+          hasWcs: Boolean(a.hasSolution),
+          ...(img.isSnapshot === true ? { isSnapshot: true } : {}),
+          ...(img.isCurrent === true ? { isCurrent: true } : {}),
+        };
+      });
+      const lines = compactImages.map((im) =>
+        `- **${im.id}**: ${im.size}, ${im.channels}ch, ${im.bits}${im.hasWcs ? ", WCS" : ""}${im.isSnapshot ? ", snapshot" : ""}`,
+      );
+      return {
+        structuredContent: { data: { images: compactImages, workingDirectory: raw.workingDirectory, sequenceLoaded: raw.sequenceLoaded } },
+        content: [{ type: "text" as const, text: compactImages.length ? `Siril images (${compactImages.length}):\n${lines.join("\n")}` : "No image loaded in Siril." }],
+      };
     },
   );
 

@@ -50,6 +50,11 @@ export const NATIVE_OPERATION_NAMES: readonly string[] = [
   "native.image.render",
   "native.image.gradient",
   "native.image.neutrality",
+  "native.image.noise_spectrum",
+  "native.image.color_spectrum",
+  "native.image.diff_audit",
+  "native.image.channel_regression",
+  "native.image.artifact_scan",
 ];
 
 export const nativeProcessCatalog = defineOperation<{ category?: string | undefined; query?: string | undefined; includeDescriptions: boolean }>({
@@ -303,4 +308,157 @@ export const nativeImageNeutrality = defineOperation<{
     };
   },
   executor() { nativeUnavailable("native.image.neutrality"); },
+});
+
+export const nativeImageNoiseSpectrum = defineOperation<{
+  viewId: string; rect?: [number, number, number, number] | undefined; baselineViewId?: string | undefined;
+}>({
+  name: "native.image.noise_spectrum",
+  description: "Compute 4-scale CIE L*a*b* A Trous wavelet spatial spectrum (1-3px, 4-12px, 16-48px dark-pits/mottle, >64px) with per-band skewness and optional baseline retention ratio in native C++20 PCL.",
+  argumentSchema: {
+    type: "object", required: ["viewId"], additionalProperties: false,
+    properties: {
+      viewId: { type: "string", minLength: 1 },
+      rect: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 },
+      baselineViewId: { type: "string", minLength: 1 },
+    },
+  },
+  validator(input) {
+    rejectUnknownKeys(input, ["viewId", "rect", "baselineViewId"], "arguments");
+    const viewId = requireString(input["viewId"], "arguments.viewId");
+    if (!viewId) throw new OperationError("INVALID_ARGUMENTS", "arguments.viewId must be non-empty");
+    return {
+      viewId,
+      rect: optionalRect(input["rect"], "arguments.rect"),
+      baselineViewId: optionalString(input["baselineViewId"], "arguments.baselineViewId"),
+    };
+  },
+  executor() { nativeUnavailable("native.image.noise_spectrum"); },
+});
+
+export const nativeImageColorSpectrum = defineOperation<{
+  viewId: string; rect?: [number, number, number, number] | undefined;
+  referencePath?: string | undefined; includeBackground: boolean; targetSamples: number;
+}>({
+  name: "native.image.color_spectrum",
+  description: "Compute 12-sector astro hue/saturation/luminance distribution, Muddy-Chroma Index, C*(L*) highlight washout curve, hue discontinuity rate, and optional disk reference spectral diff in native C++20 PCL.",
+  argumentSchema: {
+    type: "object", required: ["viewId"], additionalProperties: false,
+    properties: {
+      viewId: { type: "string", minLength: 1 },
+      rect: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 },
+      referencePath: { type: "string", minLength: 1 },
+      includeBackground: { type: "boolean" },
+      targetSamples: { type: "integer", minimum: 1000, maximum: 1000000 },
+    },
+  },
+  validator(input) {
+    rejectUnknownKeys(input, ["viewId", "rect", "referencePath", "includeBackground", "targetSamples"], "arguments");
+    const viewId = requireString(input["viewId"], "arguments.viewId");
+    if (!viewId) throw new OperationError("INVALID_ARGUMENTS", "arguments.viewId must be non-empty");
+    return {
+      viewId,
+      rect: optionalRect(input["rect"], "arguments.rect"),
+      referencePath: optionalString(input["referencePath"], "arguments.referencePath"),
+      includeBackground: optionalBool(input["includeBackground"], "arguments.includeBackground", false),
+      targetSamples: optionalInt(input["targetSamples"], "arguments.targetSamples", 1000, 1000000, 180000),
+    };
+  },
+  executor() { nativeUnavailable("native.image.color_spectrum"); },
+});
+
+export const nativeImageDiffAudit = defineOperation<{
+  viewId: string; baselineViewId: string; truthViewId?: string | undefined;
+  rect?: [number, number, number, number] | undefined;
+}>({
+  name: "native.image.diff_audit",
+  description: "Pairwise denoise/sharpen fidelity audit in native C++20 PCL: background SNR gain (dB), nebula SSIM, gradient retention, dark ringing moat index, and optional cross-channel truth correlation.",
+  argumentSchema: {
+    type: "object", required: ["viewId", "baselineViewId"], additionalProperties: false,
+    properties: {
+      viewId: { type: "string", minLength: 1 },
+      baselineViewId: { type: "string", minLength: 1 },
+      truthViewId: { type: "string", minLength: 1 },
+      rect: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 },
+    },
+  },
+  validator(input) {
+    rejectUnknownKeys(input, ["viewId", "baselineViewId", "truthViewId", "rect"], "arguments");
+    const viewId = requireString(input["viewId"], "arguments.viewId");
+    const baselineViewId = requireString(input["baselineViewId"], "arguments.baselineViewId");
+    if (!viewId || !baselineViewId) throw new OperationError("INVALID_ARGUMENTS", "viewId and baselineViewId must be non-empty");
+    return {
+      viewId,
+      baselineViewId,
+      truthViewId: optionalString(input["truthViewId"], "arguments.truthViewId"),
+      rect: optionalRect(input["rect"], "arguments.rect"),
+    };
+  },
+  executor() { nativeUnavailable("native.image.diff_audit"); },
+});
+
+export const nativeImageChannelRegression = defineOperation<{
+  viewId: string; referenceViewId: string; mode: string;
+  rect?: [number, number, number, number] | undefined; targetSamples: number;
+}>({
+  name: "native.image.channel_regression",
+  description: "Robust Theil-Sen + Huber channel linear regression in native C++20 PCL for PCS continuum subtraction (Ha - k*R) and multi-exposure HDR scaling, with over-subtraction warning.",
+  argumentSchema: {
+    type: "object", required: ["viewId", "referenceViewId"], additionalProperties: false,
+    properties: {
+      viewId: { type: "string", minLength: 1 },
+      referenceViewId: { type: "string", minLength: 1 },
+      mode: { type: "string", enum: ["pcs_continuum", "hdr_scale"] },
+      rect: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4 },
+      targetSamples: { type: "integer", minimum: 1000, maximum: 1000000 },
+    },
+  },
+  validator(input) {
+    rejectUnknownKeys(input, ["viewId", "referenceViewId", "mode", "rect", "targetSamples"], "arguments");
+    const viewId = requireString(input["viewId"], "arguments.viewId");
+    const referenceViewId = requireString(input["referenceViewId"], "arguments.referenceViewId");
+    if (!viewId || !referenceViewId) throw new OperationError("INVALID_ARGUMENTS", "viewId and referenceViewId must be non-empty");
+    const mode = optionalString(input["mode"], "arguments.mode") ?? "pcs_continuum";
+    if (mode !== "pcs_continuum" && mode !== "hdr_scale") {
+      throw new OperationError("INVALID_ARGUMENTS", "arguments.mode must be 'pcs_continuum' or 'hdr_scale'");
+    }
+    return {
+      viewId,
+      referenceViewId,
+      mode,
+      rect: optionalRect(input["rect"], "arguments.rect"),
+      targetSamples: optionalInt(input["targetSamples"], "arguments.targetSamples", 1000, 1000000, 120000),
+    };
+  },
+  executor() { nativeUnavailable("native.image.channel_regression"); },
+});
+
+export const nativeImageArtifactScan = defineOperation<{
+  viewId: string; maxTrails: number; trailSnrThreshold: number; maxHaloStars: number; maxHaloRadiusPx: number;
+}>({
+  name: "native.image.artifact_scan",
+  description: "Scan for residual satellite/airplane linear trails (Radon transform) and extended 15-120px optical/filter star halos in native C++20 PCL.",
+  argumentSchema: {
+    type: "object", required: ["viewId"], additionalProperties: false,
+    properties: {
+      viewId: { type: "string", minLength: 1 },
+      maxTrails: { type: "integer", minimum: 1, maximum: 32 },
+      trailSnrThreshold: { type: "number", minimum: 3.0, maximum: 30.0 },
+      maxHaloStars: { type: "integer", minimum: 1, maximum: 32 },
+      maxHaloRadiusPx: { type: "integer", minimum: 30, maximum: 300 },
+    },
+  },
+  validator(input) {
+    rejectUnknownKeys(input, ["viewId", "maxTrails", "trailSnrThreshold", "maxHaloStars", "maxHaloRadiusPx"], "arguments");
+    const viewId = requireString(input["viewId"], "arguments.viewId");
+    if (!viewId) throw new OperationError("INVALID_ARGUMENTS", "arguments.viewId must be non-empty");
+    return {
+      viewId,
+      maxTrails: optionalInt(input["maxTrails"], "arguments.maxTrails", 1, 32, 8),
+      trailSnrThreshold: optionalNum(input["trailSnrThreshold"], "arguments.trailSnrThreshold", 3.0, 30.0, 6.0),
+      maxHaloStars: optionalInt(input["maxHaloStars"], "arguments.maxHaloStars", 1, 32, 8),
+      maxHaloRadiusPx: optionalInt(input["maxHaloRadiusPx"], "arguments.maxHaloRadiusPx", 30, 300, 120),
+    };
+  },
+  executor() { nativeUnavailable("native.image.artifact_scan"); },
 });

@@ -1,4 +1,5 @@
 #include "runtime/bifrost/native/core/IpcServer.h"
+#include "runtime/bifrost/native/core/ScientificMetrics.h"
 #include "runtime/bifrost/native/core/SessionId.h"
 #include "runtime/bifrost/native/core/StarArtifactAudit.h"
 
@@ -476,6 +477,134 @@ void TestStarPostProcessingAuditDetectors() {
   }
 }
 
+void TestScientificMetricsEngines() {
+  using bifrost::PlanarFloatImage;
+  constexpr double kPi = 3.14159265358979323846;
+
+  // 1) Noise spectrum: 26px dark-pit detection + baseline 4-12px texture wipeout alert
+  {
+    const int W = 192, H = 192;
+    PlanarFloatImage base{W, H, 1, std::vector<float>(W * H, 0.30f)};
+    PlanarFloatImage smoothed{W, H, 1, std::vector<float>(W * H, 0.30f)};
+    PlanarFloatImage mottled{W, H, 1, std::vector<float>(W * H, 0.30f)};
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < W; ++x) {
+        const float tex = 0.045f * std::sin(2.0f * static_cast<float>(kPi) * x / 7.0f) *
+                          std::sin(2.0f * static_cast<float>(kPi) * y / 7.0f);
+        const float pit = -0.10f * std::sin(2.0f * static_cast<float>(kPi) * x / 28.0f) *
+                          std::sin(2.0f * static_cast<float>(kPi) * y / 28.0f);
+        base.data[y * W + x] = std::clamp(0.30f + tex, 0.0f, 1.0f);
+        smoothed.data[y * W + x] = std::clamp(0.30f + tex * 0.25f, 0.0f, 1.0f); // 75% texture drop
+        mottled.data[y * W + x] = std::clamp(0.30f + pit, 0.0f, 1.0f);
+      }
+    }
+    const std::string pitJson = bifrost::sci::ComputeNoiseSpectrumJson(
+        mottled, "mottled", {0, 0, W, H}, "roi", false, 0.0, 0.5);
+    AssertContains(pitJson, "\"darkPitRisk\":true");
+    AssertContains(pitJson, "\"verdict\":\"mottled-dark-pits\"");
+
+    const std::string retJson = bifrost::sci::ComputeNoiseSpectrumJson(
+        smoothed, "smoothed", {0, 0, W, H}, "roi", false, 0.0, 0.5, &base, "base");
+    AssertContains(retJson, "\"overSmoothingAlert\":true");
+    AssertContains(retJson, "\"overSmoothedRisk\":true");
+  }
+
+  // 2) Colorimetry: muddy mid-dark olive + highlight washout + abrupt color cliff
+  {
+    const int W = 96, H = 96;
+    PlanarFloatImage img{W, H, 3, std::vector<float>(W * H * 3, 0.0f)};
+    const std::size_t plane = W * H;
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < W; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y * W + x);
+        if (y < 48) {
+          // Muddy mid-dark olive/yellow-brown (L* ~ 32, low purity)
+          img.data[i] = 0.34f; img.data[plane + i] = 0.31f; img.data[2 * plane + i] = 0.22f;
+        } else if (x < 48) {
+          // Vivid midtone red -> next to vivid cyan (creates sharp hue discontinuity cliff)
+          img.data[i] = (x % 2 == 0) ? 0.85f : 0.10f;
+          img.data[plane + i] = (x % 2 == 0) ? 0.12f : 0.82f;
+          img.data[2 * plane + i] = (x % 2 == 0) ? 0.12f : 0.85f;
+        } else {
+          // Washed-out bleached highlight (L* ~ 92, C* ~ 2)
+          img.data[i] = 0.93f; img.data[plane + i] = 0.92f; img.data[2 * plane + i] = 0.91f;
+        }
+      }
+    }
+    const std::string colJson = bifrost::sci::ComputeColorSpectrumJson(img, "muddy", {0, 0, W, H}, true);
+    AssertContains(colJson, "\"muddyChromaIndexPct\":");
+    AssertContains(colJson, "\"chromaByLuminance\":[");
+    AssertContains(colJson, "Muddy-Chroma Index");
+    AssertContains(colJson, "Hue discontinuity");
+  }
+
+  // 3) Diff audit: dark ringing detection + Ha truth correlation
+  {
+    const int W = 128, H = 128;
+    PlanarFloatImage base{W, H, 1, std::vector<float>(W * H, 0.12f)};
+    PlanarFloatImage candRing{W, H, 1, std::vector<float>(W * H, 0.12f)};
+    PlanarFloatImage truth{W, H, 1, std::vector<float>(W * H, 0.12f)};
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < W; ++x) {
+        const double r = std::hypot(x - 64.0, y - 64.0);
+        const float neb = 0.25f * std::exp(-static_cast<float>(r * r) / (2.0f * 26.0f * 26.0f));
+        const float fil = 0.06f * std::sin(2.0f * static_cast<float>(kPi) * x / 10.0f) * (r < 32.0 ? 1.0f : 0.0f);
+        const float star = r < 4.0 ? 0.75f * std::exp(-static_cast<float>(r * r) / 4.5f) : 0.0f;
+        const float ringDip = (r >= 2.5 && r <= 5.5) ? -0.07f : 0.0f;
+        base.data[y * W + x] = std::clamp(0.12f + neb + star, 0.0f, 1.0f);
+        candRing.data[y * W + x] = std::clamp(0.12f + neb + fil + star + ringDip, 0.0f, 1.0f);
+        truth.data[y * W + x] = std::clamp(0.12f + neb + fil * 2.0f, 0.0f, 1.0f);
+      }
+    }
+    const std::string diffJson = bifrost::sci::ComputeDiffAuditJson(base, candRing, "base", "cand", {0, 0, W, H}, &truth, "Ha");
+    AssertContains(diffJson, "\"ringingRisk\":\"high\"");
+    AssertContains(diffJson, "\"truthCorrelation\":");
+  }
+
+  // 4) Channel regression: PCS continuum slope recovery k=0.25 under strong emission blob
+  {
+    std::vector<double> xVals, yVals;
+    xVals.reserve(20000); yVals.reserve(20000);
+    for (int i = 0; i < 20000; ++i) {
+      const double x = 0.05 + 0.50 * (static_cast<double>(i % 100) / 100.0);
+      // 30% of pixels have strong positive Ha nebula emission excess (+0.20)
+      const double emission = (i % 10 < 3) ? 0.20 : 0.0;
+      const double noise = ((i * 73) % 19 - 9) * 0.0002;
+      const double y = 0.02 + 0.25 * (x - 0.05) + emission + noise;
+      xVals.push_back(x);
+      yVals.push_back(y);
+    }
+    const std::string regJson = bifrost::sci::ComputeChannelRegressionJson(xVals, yVals, "Ha", "R", "pcs_continuum", {0, 0, 200, 100});
+    AssertContains(regJson, "\"slopeK\":0.25");
+    AssertContains(regJson, "\"pixelMathExpression\":\"$T - ");
+  }
+
+  // 5) Artifact scan: satellite diagonal trail + 36px bright star halo
+  {
+    const int W = 320, H = 320;
+    PlanarFloatImage img{W, H, 1, std::vector<float>(W * H, 0.10f)};
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < W; ++x) {
+        const float noise = static_cast<float>(((x * 131 + y * 977) % 23) - 11) * 0.0003f;
+        float v = 0.10f + noise;
+        // Inject thin diagonal satellite trail from (20, 60) -> (300, 200)
+        const double distLine = std::abs((200.0 - 60.0) * x - (300.0 - 20.0) * y + 300.0 * 60.0 - 200.0 * 20.0) /
+                                std::hypot(280.0, 140.0);
+        if (distLine < 1.2 && x >= 20 && x <= 300) v += 0.045f;
+        // Inject bright star at (160, 160) with a 36px OIII optical halo plateau (+0.035)
+        const double r = std::hypot(x - 160.0, y - 160.0);
+        v += 0.85f * std::exp(-static_cast<float>(r * r) / 5.0f);
+        if (r >= 16.0 && r <= 38.0) v += 0.035f;
+        img.data[y * W + x] = std::clamp(v, 0.0f, 1.0f);
+      }
+    }
+    const std::string artJson = bifrost::sci::ComputeArtifactScanJson(img, "test_art", 4, 6.0, 4, 80);
+    AssertContains(artJson, "\"trailCount\":1");
+    AssertContains(artJson, "\"haloStarCount\":1");
+    AssertContains(artJson, "\"verdict\":\"trails-and-halos\"");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -486,6 +615,7 @@ int main() {
     TestOutOfBandCancelAndStatusWhileRunning();
     TestNestedDrainExceptionAndStopWhileExecuting();
     TestStarPostProcessingAuditDetectors();
+    TestScientificMetricsEngines();
     std::cout << "CoreTests passed\n";
     return 0;
   } catch (const std::exception& ex) {

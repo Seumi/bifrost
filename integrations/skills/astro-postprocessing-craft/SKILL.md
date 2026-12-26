@@ -1,11 +1,11 @@
 ---
 name: astro-postprocessing-craft
-description: "Deep-sky astrophotography post-processing craft guide (lightweight core principles + on-demand references for PixInsight & Siril 1.4+). Covers RGB/LRGB, HaLRGB, multi-exposure HDR, mono SHO/HOO, OSC dual-narrowband HO/HO+SO, tool best practices & traps, color/aesthetic theory, stage-by-stage evaluation, and a 7-dimension release audit. Pair with `bifrost` (PixInsight) or `bifrost-siril` (Siril 1.4+)."
+description: "Deep-sky astrophotography post-processing craft guide (lightweight core principles + on-demand references for PixInsight, Siril 1.4+, and Seti Astro Suite Pro 2.x). Covers RGB/LRGB, HaLRGB, multi-exposure HDR, mono SHO/HOO, OSC dual-narrowband HO/HO+SO, tool best practices & traps, color/aesthetic theory, stage-by-stage evaluation, and a 7-dimension release audit. Pair with `bifrost` (PixInsight), `bifrost-siril` (Siril 1.4+), or `bifrost-saspro` (Seti Astro Suite Pro)."
 ---
 
 # Deep-Sky Astrophotography Post-Processing Craft
 
-> **Scope**: Focuses on **processing craft, visual aesthetics, pitfall avoidance, and release quality gates** across both **PixInsight** and **Siril 1.4+**. For MCP tool syntax and host-specific quirks, pair with `bifrost` (including `references/facts.md`) or `bifrost-siril`. **Load only the relevant `references/*.md` on demand—do not read every reference upfront.**
+> **Scope**: Focuses on **processing craft, visual aesthetics, pitfall avoidance, and release quality gates** across **PixInsight**, **Siril 1.4+**, and **Seti Astro Suite Pro 2.x**. For MCP tool syntax and host-specific quirks, pair with `bifrost` (including `references/facts.md`), `bifrost-siril`, or `bifrost-saspro`. **Load only the relevant `references/*.md` on demand—do not read every reference upfront.**
 
 ---
 
@@ -35,15 +35,16 @@ Load only the file(s) matching the active task:
 
 ## 3. Standard Processing Loop & Bifrost MCP Mapping
 
-Before executing PixInsight or Siril operations, read **`bifrost`** (with its `references/facts.md`) or **`bifrost-siril`** for tool contracts. Map each processing stage to native MCP tools (prefer native 32-bit measurement/rendering over ad-hoc scripts):
+Before executing PixInsight, Siril, or Seti Astro Suite Pro operations, read **`bifrost`** (with its `references/facts.md`), **`bifrost-siril`**, or **`bifrost-saspro`** for tool contracts. Map each processing stage to native MCP tools (prefer native 32-bit measurement/rendering over ad-hoc scripts):
 
-| Stage | Core Actions | Paired `bifrost` / `bifrost-siril` Tools |
+| Stage | Core Actions | Paired `bifrost` / `bifrost-siril` / `bifrost-saspro` Tools |
 | :--- | :--- | :--- |
-| **1. Baseline Audit & Plan** | Confirm capture mode & target -> read matching `workflow-*.md` -> quantify linear masters | `list_open_images` -> `measure_image` (`histogram`, `noise`, `gradient`, `neutrality`, `psf`, `wcs`); in Siril capture `manage_snapshots(action="create", name="00_linear")` |
-| **2. Linear Cleanup & Trials** | Crop borders -> gradient removal (inspect model!) -> SPCC -> deconvolution -> star separation -> single restrained denoise | Query `get_process_parameters` + check `bifrost/references/facts.md`; test 1:1 previews with `manage_previews` (PI) or `manage_snapshots` (Siril); use `async:true` + `get_request_status` for long AI processes |
-| **3. Non-Linear Stretch & Color** | Multi-stage GHS (preserve dust & highlight headroom) -> L/Chroma-separated color & 3D shading | PI: `run_pipeline` (`clone_image -> set_mask -> run_process`), `ChannelExtraction`/`ChannelCombination` (`colorSpace: 2` CIELab), `LRGBCombination`, `discover_assets` + `run_script`; Siril: `run_siril_pipeline` (`snapshotBefore`/`snapshotAfter`) & `run_siril_python` |
-| **4. Stars & Branch Selection** | Independent star stretch & tiered reduction -> `Screen` recombination -> side-by-side selection | `render_view(viewIds=[...], inline=true)` for labeled 2–4 view comparison plates (full frame + 1:1 core/dust + 4× bright stars) |
-| **5. Final Audit & Delivery** | Read [quality-and-audit.md](references/quality-and-audit.md) -> run **7-dimension audit** -> archive & export | `measure_image` (`histogram` + `psf` 32-bit star artifact audit + `regions` matched-grid delta) + `render_view`; rollback via `seek_history` / `manage_snapshots(restore)`; multi-day save via `workspace_checkpoint`; export starless, stars, master 32-bit XISF/FITS + deliverable JPG/TIFF via `save_image` |
+| **0. Subframe Culling (Optional)** | Batch-inspect raw FITS/XISF directories before stacking (no host needed!) | `inspect_subframes(directory=..., recursive=...)` (per-filter FWHM, eccentricity/trailing, cloud/haze sky jumps, SubframeSelector weights, dry-run or non-destructive `moveRejectedTo` quarantine) |
+| **1. Baseline Audit & Plan** | Confirm capture mode & target -> read matching `workflow-*.md` -> quantify linear masters & scan for residual trails/halos | `list_open_images` -> `measure_image` (`histogram`, `noise`, `gradient`, `neutrality`, `psf`, `wcs`, `artifact_scan` for missed satellite trails & 15–120 px optical halos); in Siril/SASpro capture `manage_snapshots(action="create", name="00_linear")` |
+| **2. Linear Cleanup & Trials** | Crop borders -> gradient removal (inspect model!) -> SPCC -> deconvolution -> star separation -> single restrained denoise; PCS/HDR scaling | Query `get_process_parameters` + check `bifrost/references/facts.md`; solve exact PCS `Ha - k*R` or HDR scale factor via `measure_image(metrics=[{ kind: "channel_regression", referenceViewId: ... }])`; verify denoise/sharpen Pareto trade-off & >35% over-smoothing with `noise_spectrum(baselineViewId=...)` and `diff_audit(baselineViewId=..., truthViewId=...)` |
+| **3. Non-Linear Stretch & Color** | Multi-stage GHS (preserve dust & highlight headroom) -> L/Chroma-separated color & 3D shading -> perceptual colorimetry & reference matching | PI: `run_pipeline` (`clone_image -> set_mask -> run_process`), `ChannelExtraction`/`ChannelCombination` (`colorSpace: 2` CIELab), `LRGBCombination`, `discover_assets` + `run_script`; all 3 engines: `measure_image` (`color_spectrum` — 12-sector distribution, `muddyChromaIndexPct`, `chromaByLuminance` washout curve, `hueDiscontinuityPct` banding, + optional `referencePath` diff) & `render_view(viewIds=[myView, "/path/to/ref.jpg"])` |
+| **4. Stars, Framing & Annotations** | Independent star stretch & tiered reduction -> `Screen` recombination -> WCS-preserving crop/pad/rotate -> offline catalog lookup | `render_view(viewIds=[...], inline=true)` for labeled 2–4 view comparison plates (supports mixing disk references + synced `rect` 1:1 crops); `manage_metadata(action="crop_pad_wcs")` for WCS-safe framing/rotation; `query_field_objects` for offline catalog lookup & clean annotated overlays |
+| **5. Final Audit & Delivery** | Read [quality-and-audit.md](references/quality-and-audit.md) -> run **7-dimension audit** -> clean workspace & batch export | `measure_image` (`histogram` + `noise_spectrum` + `color_spectrum` + `diff_audit` + `artifact_scan` + `psf` 32-bit star artifact audit + `regions`) + `render_view`; rollback via `seek_history` / `manage_snapshots(restore)`; tidy workspace with `manage_windows(closeMatching, arrangeIcons)`; multi-day save via `workspace_checkpoint`; one-call multi-variant export (`32-bit XISF + 16-bit TIFF + sRGB ICC JPG + social maxEdge JPG`) via `save_image(deliverables=[...])` |
 
 ---
 

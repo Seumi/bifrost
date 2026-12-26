@@ -196,7 +196,22 @@ export function manageMetadataScript(options: {
       copiedKeywords = true;
     }
     if (${JSON.stringify(options.copyWcs ?? true)} && srcWin.hasAstrometricSolution) {
-      copiedWcs = !!win.copyAstrometricSolution(srcWin);
+      try {
+        if (typeof win.copyAstrometricSolution === "function") win.copyAstrometricSolution(srcWin);
+      } catch (_ce) {}
+      if (!win.hasAstrometricSolution) {
+        var sProps = srcWin.mainView.properties || [];
+        for (var sp = 0; sp < sProps.length; ++sp) {
+          var spId = sProps[sp];
+          if (spId.indexOf("AstrometricSolution:") === 0 || spId.indexOf("PCL:AstrometricSolution:") === 0) {
+            try {
+              win.mainView.setPropertyValue(spId, srcWin.mainView.propertyValue(spId), srcWin.mainView.propertyType(spId));
+            } catch (_pe) {}
+          }
+        }
+        try { if (typeof win.regenerateAstrometricSolution === "function") win.regenerateAstrometricSolution(); } catch (_re) {}
+      }
+      copiedWcs = !!win.hasAstrometricSolution;
     }
     if (${JSON.stringify(options.copyRgbWorkingSpace ?? true)}) {
       try {
@@ -257,6 +272,11 @@ export function exportDeliverableScript(options: {
     }
     try { tw.keywords = srcWin.keywords; } catch (_e) {}
     try { if (srcWin.hasAstrometricSolution) tw.copyAstrometricSolution(srcWin); } catch (_e) {}
+    try {
+      if (srcWin.iccProfile && !srcWin.iccProfile.isNull) {
+        tw.iccProfile = srcWin.iccProfile;
+      }
+    } catch (_e) {}
 
     var maxEdge = ${JSON.stringify(options.maxEdge ?? 0)};
     if (maxEdge > 0) {
@@ -273,14 +293,46 @@ export function exportDeliverableScript(options: {
 
     var iccTarget = ${JSON.stringify(options.iccProfile ?? null)};
     var iccApplied = null;
+    var iccMethod = null;
     if (iccTarget) {
-      var ICC = new ICCProfileTransformation;
-      ICC.targetProfile = iccTarget;
-      ICC.toDefaultProfile = false;
-      ICC.renderingIntent = ICCProfileTransformation.Perceptual;
-      ICC.useBlackPointCompensation = true;
-      ICC.useFloatingPointTransformation = true;
-      if (ICC.executeOn(tw.mainView, false) === true) iccApplied = iccTarget;
+      var targetName = (iccTarget === "sRGB" || iccTarget === "srgb") ? "sRGB IEC61966-2.1" : iccTarget;
+      var hasSourceProfile = false;
+      try { hasSourceProfile = !!(tw.iccProfile && !tw.iccProfile.isNull); } catch (_e) {}
+      if (hasSourceProfile) {
+        var ICC = new ICCProfileTransformation;
+        ICC.targetProfile = targetName;
+        ICC.toDefaultProfile = false;
+        ICC.renderingIntent = ICCProfileTransformation.Perceptual;
+        ICC.useBlackPointCompensation = true;
+        ICC.useFloatingPointTransformation = true;
+        if (ICC.executeOn(tw.mainView, false) === true) {
+          iccApplied = targetName;
+          iccMethod = "transform";
+        }
+      }
+      if (!iccApplied && typeof AssignICCProfile !== "undefined") {
+        try {
+          var AIP = new AssignICCProfile;
+          AIP.mode = 2; // AssignProfile
+          AIP.targetProfile = targetName;
+          if (AIP.executeOn(tw.mainView, false) === true) {
+            iccApplied = targetName;
+            iccMethod = "assign";
+          }
+        } catch (_e) {}
+      }
+      if (!iccApplied) {
+        var ICC2 = new ICCProfileTransformation;
+        ICC2.targetProfile = targetName;
+        ICC2.toDefaultProfile = false;
+        ICC2.renderingIntent = ICCProfileTransformation.Perceptual;
+        ICC2.useBlackPointCompensation = true;
+        ICC2.useFloatingPointTransformation = true;
+        if (ICC2.executeOn(tw.mainView, false) === true) {
+          iccApplied = targetName;
+          iccMethod = "transform_fallback";
+        }
+      }
     }
 
     var ext = outPath.toLowerCase();
@@ -297,8 +349,8 @@ export function exportDeliverableScript(options: {
 
     var hints = "";
     if (hasExt(ext, ".xisf")) hints = "compression-codec " + ${JSON.stringify(options.compression ?? "zlib+sh")};
-    else if (hasExt(ext, ".jpg") || hasExt(ext, ".jpeg")) hints = "quality " + ${JSON.stringify(options.quality ?? 100)};
-    else if (hasExt(ext, ".tif") || hasExt(ext, ".tiff")) hints = "compression-codec none";
+    else if (hasExt(ext, ".jpg") || hasExt(ext, ".jpeg")) hints = "quality " + ${JSON.stringify(options.quality ?? 100)} + (iccApplied ? " icc-profile" : "");
+    else if (hasExt(ext, ".tif") || hasExt(ext, ".tiff")) hints = "compression-codec none" + (iccApplied ? " icc-profile" : "");
 
     var ok = tw.saveAs(outPath, false, false, true, false, hints);
     if (!ok) throw new Error("Failed to export image to: " + outPath);
@@ -310,11 +362,239 @@ export function exportDeliverableScript(options: {
       height: outH,
       bitDepth: depth,
       iccProfile: iccApplied,
+      iccMethod: iccMethod,
       hints: hints
     });
   } finally {
     if (tw && !tw.isNull) tw.forceClose();
   }
+})()`;
+}
+
+/**
+ * WCS-preserving Crop / Pad / DynamicCrop (with optional rotation and non-destructive clone to newId).
+ * Guarantees AstrometricSolution stays valid and accurate after margins, cropping, or rotation,
+ * including an exact mathematical fallback for older PI versions or dropped properties.
+ */
+export function cropPadWcsScript(options: {
+  viewId: string;
+  mode: "crop" | "pad" | "dynamic_crop";
+  newId?: string;
+  overwrite?: boolean;
+  sourceWcsViewId?: string;
+  rect?: [number, number, number, number];
+  margins?: [number, number, number, number];
+  center?: [number, number];
+  width?: number;
+  height?: number;
+  angleDeg?: number;
+  fillColor?: [number, number, number];
+  visible?: boolean;
+}): string {
+  return `(function(){
+  function getWin(id) {
+    var w = ImageWindow.windowById(id);
+    if (w && !w.isNull) return w;
+    var v = View.viewById(id);
+    if (v && !v.isNull) return v.window;
+    throw new Error("Image window not found: " + id);
+  }
+  function copyAstrometry(dst, src) {
+    if (!src || src.isNull || !src.hasAstrometricSolution) return false;
+    try { if (typeof dst.copyAstrometricSolution === "function") dst.copyAstrometricSolution(src); } catch (_e) {}
+    if (!dst.hasAstrometricSolution) {
+      var props = src.mainView.properties || [];
+      for (var i = 0; i < props.length; ++i) {
+        var pid = props[i];
+        if (pid.indexOf("AstrometricSolution:") === 0 || pid.indexOf("PCL:AstrometricSolution:") === 0) {
+          try { dst.mainView.setPropertyValue(pid, src.mainView.propertyValue(pid), src.mainView.propertyType(pid)); } catch (_pe) {}
+        }
+      }
+      try { if (typeof dst.regenerateAstrometricSolution === "function") dst.regenerateAstrometricSolution(); } catch (_re) {}
+    }
+    return !!dst.hasAstrometricSolution;
+  }
+
+  var srcWin = getWin(${JSON.stringify(options.viewId)});
+  var wcsSrcWin = ${JSON.stringify(options.sourceWcsViewId ?? null)} ? getWin(${JSON.stringify(options.sourceWcsViewId ?? "")}) : srcWin;
+  var newId = ${JSON.stringify(options.newId ?? null)};
+  var targetWin = srcWin;
+
+  if (newId) {
+    var existing = ImageWindow.windowById(newId);
+    if (existing && !existing.isNull) {
+      if (!${JSON.stringify(options.overwrite ?? false)}) throw new Error("Target window already exists (pass overwrite:true): " + newId);
+      existing.forceClose();
+    }
+    var img = srcWin.mainView.image;
+    targetWin = new ImageWindow(img.width, img.height, img.numberOfChannels, img.bitsPerSample, img.isReal, img.isColor, newId);
+    if (targetWin.isNull) throw new Error("Failed to create target window: " + newId);
+    img.pushSelections();
+    try {
+      img.resetSelections();
+      targetWin.mainView.beginProcess();
+      try { targetWin.mainView.image.assign(img); } finally { targetWin.mainView.endProcess(); }
+    } finally {
+      img.popSelections();
+    }
+    try { targetWin.keywords = srcWin.keywords; } catch (_e) {}
+    try { if (srcWin.rgbWorkingSpace) targetWin.rgbWorkingSpace = srcWin.rgbWorkingSpace; } catch (_e) {}
+    try { if (srcWin.iccProfile && !srcWin.iccProfile.isNull) targetWin.iccProfile = srcWin.iccProfile; } catch (_e) {}
+    copyAstrometry(targetWin, wcsSrcWin);
+    if (${JSON.stringify(options.visible ?? true)}) targetWin.show();
+  } else if (wcsSrcWin !== srcWin && !targetWin.hasAstrometricSolution) {
+    copyAstrometry(targetWin, wcsSrcWin);
+  }
+
+  var v = targetWin.mainView;
+  var origW = v.image.width, origH = v.image.height;
+  var hadWcs = !!targetWin.hasAstrometricSolution;
+
+  // Snapshot linear WCS properties before transform as fallback safety net
+  function readAstroProp(suffix) {
+    if (v.hasProperty("AstrometricSolution:" + suffix)) return { id: "AstrometricSolution:" + suffix, val: v.propertyValue("AstrometricSolution:" + suffix), type: v.propertyType("AstrometricSolution:" + suffix) };
+    if (v.hasProperty("PCL:AstrometricSolution:" + suffix)) return { id: "PCL:AstrometricSolution:" + suffix, val: v.propertyValue("PCL:AstrometricSolution:" + suffix), type: v.propertyType("PCL:AstrometricSolution:" + suffix) };
+    return null;
+  }
+  var snapProps = {};
+  var propKeys = ["Version", "ProjectionSystem", "CelestialReferenceSystem", "ReferenceSystem", "ReferenceCelestialCoordinates", "ReferenceNativeCoordinates", "CelestialPoleNativeCoordinates", "ReferenceImageCoordinates", "LinearTransformationMatrix"];
+  if (hadWcs) {
+    for (var pk = 0; pk < propKeys.length; ++pk) {
+      var p = readAstroProp(propKeys[pk]);
+      if (p) snapProps[propKeys[pk]] = p;
+    }
+  }
+
+  var mode = ${JSON.stringify(options.mode)};
+  var fill = ${JSON.stringify(options.fillColor ?? [0, 0, 0])};
+  var dx = 0, dy = 0, angleRad = 0, dynCx = origW * 0.5, dynCy = origH * 0.5, outW = origW, outH = origH;
+
+  if (mode === "crop") {
+    var rect = ${JSON.stringify(options.rect ?? null)};
+    if (!rect || rect.length !== 4) throw new Error("rect [x0, y0, x1, y1] is required for mode='crop'");
+    var rx0 = Math.max(0, Math.min(origW - 1, Math.round(rect[0])));
+    var ry0 = Math.max(0, Math.min(origH - 1, Math.round(rect[1])));
+    var rx1 = Math.max(rx0 + 1, Math.min(origW, Math.round(rect[2])));
+    var ry1 = Math.max(ry0 + 1, Math.min(origH, Math.round(rect[3])));
+    var C = new Crop;
+    C.mode = Crop.AbsolutePixels;
+    C.leftMargin = -rx0;
+    C.topMargin = -ry0;
+    C.rightMargin = -(origW - rx1);
+    C.bottomMargin = -(origH - ry1);
+    C.red = fill[0]; C.green = fill[1]; C.blue = fill[2]; C.alpha = 1;
+    C.noGUIMessages = true;
+    if (C.executeOn(v, false) !== true) throw new Error("Crop failed on " + v.id);
+    dx = -rx0; dy = -ry0;
+    outW = v.image.width; outH = v.image.height;
+  } else if (mode === "pad") {
+    var m = ${JSON.stringify(options.margins ?? null)};
+    if (!m || m.length !== 4) throw new Error("margins [left, top, right, bottom] is required for mode='pad'");
+    var C2 = new Crop;
+    C2.mode = Crop.AbsolutePixels;
+    C2.leftMargin = m[0];
+    C2.topMargin = m[1];
+    C2.rightMargin = m[2];
+    C2.bottomMargin = m[3];
+    C2.red = fill[0]; C2.green = fill[1]; C2.blue = fill[2]; C2.alpha = 1;
+    C2.noGUIMessages = true;
+    if (C2.executeOn(v, false) !== true) throw new Error("Pad (Crop) failed on " + v.id);
+    dx = m[0]; dy = m[1];
+    outW = v.image.width; outH = v.image.height;
+  } else if (mode === "dynamic_crop") {
+    var ctr = ${JSON.stringify(options.center ?? null)};
+    if (ctr && ctr.length === 2) {
+      if (ctr[0] >= 0 && ctr[0] <= 1 && ctr[1] >= 0 && ctr[1] <= 1) {
+        dynCx = ctr[0] * origW; dynCy = ctr[1] * origH;
+      } else {
+        dynCx = ctr[0]; dynCy = ctr[1];
+      }
+    }
+    outW = ${JSON.stringify(options.width ?? 0)} > 0 ? Math.round(${JSON.stringify(options.width ?? 0)}) : origW;
+    outH = ${JSON.stringify(options.height ?? 0)} > 0 ? Math.round(${JSON.stringify(options.height ?? 0)}) : origH;
+    var deg = ${JSON.stringify(options.angleDeg ?? 0)};
+    angleRad = deg * Math.PI / 180.0;
+    var DC = new DynamicCrop;
+    DC.centerX = dynCx / origW;
+    DC.centerY = dynCy / origH;
+    DC.width = outW / origW;
+    DC.height = outH / origH;
+    DC.angle = angleRad;
+    DC.scaleX = 1;
+    DC.scaleY = 1;
+    DC.outWidth = outW;
+    DC.outHeight = outH;
+    DC.refWidth = origW;
+    DC.refHeight = origH;
+    DC.red = fill[0]; DC.green = fill[1]; DC.blue = fill[2]; DC.alpha = 1;
+    DC.noGUIMessages = true;
+    if (DC.executeOn(v, false) !== true) throw new Error("DynamicCrop failed on " + v.id);
+    outW = v.image.width; outH = v.image.height;
+  } else {
+    throw new Error("Unsupported crop_pad_wcs mode: " + mode);
+  }
+
+  var wcsMethod = "none";
+  if (hadWcs) {
+    if (targetWin.hasAstrometricSolution) {
+      wcsMethod = "native";
+    } else if (snapProps.ReferenceImageCoordinates && snapProps.LinearTransformationMatrix) {
+      // Exact mathematical reconstruction of ReferenceImageCoordinates + LinearTransformationMatrix
+      for (var k in snapProps) {
+        if (k === "ReferenceImageCoordinates" || k === "LinearTransformationMatrix") continue;
+        try { v.setPropertyValue(snapProps[k].id, snapProps[k].val, snapProps[k].type); } catch (_e) {}
+      }
+      var refArr = snapProps.ReferenceImageCoordinates.val.toArray();
+      var matArr = snapProps.LinearTransformationMatrix.val.toArray();
+      var nx = refArr[0], ny = refArr[1];
+      var m00 = matArr[0], m01 = matArr[1], m10 = matArr[2], m11 = matArr[3];
+      if (mode === "crop" || mode === "pad") {
+        nx = refArr[0] + dx;
+        ny = refArr[1] + dy;
+      } else {
+        var c = Math.cos(angleRad), s = Math.sin(angleRad);
+        var ox = refArr[0] - dynCx, oy = refArr[1] - dynCy;
+        nx = outW * 0.5 + (ox * c - oy * s);
+        ny = outH * 0.5 + (ox * s + oy * c);
+        // LT' = LT * R(-angleRad) where R(-a) = [[c, s], [-s, c]]
+        var nm00 = m00 * c - m01 * s;
+        var nm01 = m00 * s + m01 * c;
+        var nm10 = m10 * c - m11 * s;
+        var nm11 = m10 * s + m11 * c;
+        m00 = nm00; m01 = nm01; m10 = nm10; m11 = nm11;
+      }
+      var ptVec = (typeof PropertyType !== "undefined" && PropertyType.F64Vector !== undefined) ? PropertyType.F64Vector : snapProps.ReferenceImageCoordinates.type;
+      var ptMat = (typeof PropertyType !== "undefined" && PropertyType.F64Matrix !== undefined) ? PropertyType.F64Matrix : snapProps.LinearTransformationMatrix.type;
+      v.setPropertyValue(snapProps.ReferenceImageCoordinates.id, new Vector([nx, ny]), ptVec);
+      v.setPropertyValue(snapProps.LinearTransformationMatrix.id, new Matrix([m00, m01, m10, m11], 2, 2), ptMat);
+      try { targetWin.regenerateAstrometricSolution(); } catch (_re) {}
+      if (targetWin.hasAstrometricSolution) wcsMethod = "reconstructed";
+    }
+  }
+
+  var centerCel = null;
+  var summary = null;
+  if (targetWin.hasAstrometricSolution) {
+    try {
+      var cc = targetWin.imageToCelestial(v.image.width * 0.5, v.image.height * 0.5);
+      centerCel = { raDeg: Number(cc.x.toFixed(6)), decDeg: Number(cc.y.toFixed(6)) };
+      summary = targetWin.astrometricSolutionSummary();
+    } catch (_e) {}
+  }
+
+  return JSON.stringify({
+    viewId: v.id,
+    sourceViewId: srcWin.mainView.id,
+    mode: mode,
+    beforeSize: [origW, origH],
+    afterSize: [v.image.width, v.image.height],
+    hadWcs: hadWcs,
+    hasAstrometricSolution: !!targetWin.hasAstrometricSolution,
+    wcsPreserved: !hadWcs || !!targetWin.hasAstrometricSolution,
+    wcsMethod: wcsMethod,
+    center: centerCel,
+    astrometricSolutionSummary: summary
+  });
 })()`;
 }
 
@@ -347,8 +627,29 @@ export function renderCompareScript(options: {
 
   var tiles = [];
   for (var i = 0; i < ids.length; ++i) {
-    var v = View.viewById(ids[i]);
-    if (!v || v.isNull) throw new Error("View not found: " + ids[i]);
+    var entry = ids[i];
+    var v = null;
+    try { v = View.viewById(entry); } catch (_ve) { v = null; }
+    // Allow mixing local disk reference images (.jpg/.png/.tif/.bmp) directly alongside open PixInsight views!
+    if ((!v || v.isNull) && File.exists(entry)) {
+      var refBmp = new Bitmap(entry);
+      if (!refBmp || refBmp.width < 2 || refBmp.height < 2) {
+        throw new Error("Could not decode reference image: " + entry);
+      }
+      var rLong = Math.max(refBmp.width, refBmp.height);
+      var outBmp = refBmp;
+      if (rLong > maxTile) {
+        var rScale = maxTile / rLong;
+        var rw = Math.max(1, Math.round(refBmp.width * rScale));
+        var rh = Math.max(1, Math.round(refBmp.height * rScale));
+        outBmp = refBmp.scaled(rw, rh);
+      }
+      var baseName = entry.replace(/^.*[\\/]/, "");
+      var rTitle = (labels && labels[i]) ? labels[i] : ("Ref: " + baseName);
+      tiles.push({ id: entry, title: rTitle, bmp: outBmp, w: outBmp.width, h: outBmp.height, isReference: true });
+      continue;
+    }
+    if (!v || v.isNull) throw new Error("View or file not found: " + entry);
     var src = v.image;
     var tw = null;
     try {

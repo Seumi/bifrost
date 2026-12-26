@@ -21,14 +21,16 @@ test("server factory registers Bifrost-backed tools and keeps arbitrary scripts 
   const names = tools.map((tool) => tool.name);
   assert.deepEqual([...names].sort(), [
     "clone_image", "get_history", "get_process_parameters", "get_request_status",
-    "inspect_image", "list_open_images", "manage_metadata", "manage_previews",
-    "manage_windows", "measure_image", "open_image", "render_view", "run_pipeline",
+    "inspect_image", "inspect_subframes", "list_open_images", "manage_metadata", "manage_previews",
+    "manage_windows", "measure_image", "open_image", "query_field_objects", "render_view", "run_pipeline",
     "run_process", "run_script", "save_image", "seek_history", "set_mask",
     "workspace_checkpoint",
   ].sort());
   for (const tool of tools) {
     assert.ok(tool.outputSchema); assert.equal(typeof tool.annotations.readOnlyHint, "boolean");
-    assert.ok(tool.inputSchema.properties.instanceId, `${tool.name} must support per-call routing`);
+    if (tool.name !== "inspect_subframes") {
+      assert.ok(tool.inputSchema.properties.instanceId, `${tool.name} must support per-call routing`);
+    }
   }
   for (const retired of ["snapshot", "restore", "undo", "redo", "get_full_history", "checkpoint_history", "restore_history_checkpoint", "validate_process", "use_instance"])
     assert.equal(names.includes(retired), false, `${retired} must not preserve obsolete semantics`);

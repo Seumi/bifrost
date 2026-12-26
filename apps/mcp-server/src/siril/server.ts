@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SirilSessionManager } from "@bifrost/engine/bifrost/siril-session";
 import type { ServerOptions } from "../configuration.js";
 import { registerPlanTools } from "../tools/plan.js";
+import { registerSubframeTools } from "../tools/subframes.js";
 import { registerSirilCoreTools } from "./tools-core.js";
 import { registerSirilAnalysisTools } from "./tools-analysis.js";
 
@@ -24,6 +25,7 @@ export function createSirilServer(session: SirilSessionManager, options: Pick<Se
   });
   registerSirilCoreTools(server, session);
   registerSirilAnalysisTools(server, session, { studio: studioEnabled });
+  registerSubframeTools(server, session);
   if (studioEnabled) {
     registerPlanTools(server, session);
   }

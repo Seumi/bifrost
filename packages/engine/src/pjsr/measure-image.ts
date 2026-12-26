@@ -5,10 +5,17 @@ import { neutralityScript } from "./measure-neutrality.js";
 import { starMetricsScript } from "./measure-stars.js";
 import { structureColorScript } from "./measure-structure-color.js";
 import { regionsScript, type MeasurementRegion } from "./measure-regions.js";
+import { noiseSpectrumScript, colorSpectrumScript } from "./measure-spectrum.js";
+import { diffAuditScript, channelRegressionScript, artifactScanScript } from "./measure-scientific.js";
 
 export type MeasurementSpec =
   | { kind: "statistics" }
   | { kind: "noise" }
+  | { kind: "noise_spectrum"; rect?: [number, number, number, number]; baselineViewId?: string }
+  | { kind: "color_spectrum"; rect?: [number, number, number, number]; referencePath?: string; includeBackground?: boolean; targetSamples?: number }
+  | { kind: "diff_audit"; baselineViewId: string; truthViewId?: string; rect?: [number, number, number, number] }
+  | { kind: "channel_regression"; referenceViewId: string; mode?: "pcs_continuum" | "hdr_scale"; rect?: [number, number, number, number]; targetSamples?: number }
+  | { kind: "artifact_scan"; maxTrails?: number; trailSnrThreshold?: number; maxHaloStars?: number; maxHaloRadiusPx?: number }
   | { kind: "gradient"; gridSize: number; boxFraction: number }
   | { kind: "neutrality"; mode: "linear" | "poststretch"; signalChannel: "R" | "G" | "B"; targetSamples: number }
   | { kind: "stars"; maxStars: number }
@@ -28,6 +35,36 @@ export function measureImageScript(viewIds: string[], metrics: MeasurementSpec[]
       switch (metric.kind) {
         case "statistics": code = imageStatisticsScript(viewId); break;
         case "noise": code = noiseScript(viewId); break;
+        case "noise_spectrum": code = noiseSpectrumScript(viewId, metric.rect ?? null, metric.baselineViewId ?? null); break;
+        case "color_spectrum":
+          code = colorSpectrumScript(viewId, {
+            rect: metric.rect ?? null,
+            referencePath: metric.referencePath ?? null,
+            includeBackground: metric.includeBackground ?? false,
+            targetSamples: metric.targetSamples ?? 120000,
+          });
+          break;
+        case "diff_audit":
+          code = diffAuditScript(viewId, metric.baselineViewId, {
+            truthViewId: metric.truthViewId ?? null,
+            rect: metric.rect ?? null,
+          });
+          break;
+        case "channel_regression":
+          code = channelRegressionScript(viewId, metric.referenceViewId, {
+            ...(metric.mode !== undefined ? { mode: metric.mode } : {}),
+            rect: metric.rect ?? null,
+            ...(metric.targetSamples !== undefined ? { targetSamples: metric.targetSamples } : {}),
+          });
+          break;
+        case "artifact_scan":
+          code = artifactScanScript(viewId, {
+            ...(metric.maxTrails !== undefined ? { maxTrails: metric.maxTrails } : {}),
+            ...(metric.trailSnrThreshold !== undefined ? { trailSnrThreshold: metric.trailSnrThreshold } : {}),
+            ...(metric.maxHaloStars !== undefined ? { maxHaloStars: metric.maxHaloStars } : {}),
+            ...(metric.maxHaloRadiusPx !== undefined ? { maxHaloRadiusPx: metric.maxHaloRadiusPx } : {}),
+          });
+          break;
         case "gradient": code = gradientScript(viewId, metric.gridSize, metric.boxFraction); break;
         case "neutrality": code = neutralityScript(viewId, metric.mode, metric.signalChannel, metric.targetSamples); break;
         case "stars": code = starMetricsScript(viewId, metric.maxStars); break;

@@ -175,10 +175,25 @@ function isHoistableDefineValue(val: string, knownMacros: Map<string, string>): 
   return false;
 }
 
+const PJSR_DIRECTIVE_RE = /^#(?:include|define|undef|ifdef|ifndef|if|elif|else|endif|pragma|error|warning|line|module|version|copyright|author|feature-[A-Za-z0-9_-]+)(?=\s|$)/;
+
+function evalIfExpression(expr: string, defines: Map<string, string>): boolean {
+  const trimmed = expr.trim();
+  const defMatch = /^defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)$/.exec(trimmed);
+  if (defMatch) return defines.has(defMatch[1]!);
+  const notDefMatch = /^!\s*defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)$/.exec(trimmed);
+  if (notDefMatch) return !defines.has(notDefMatch[1]!);
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed)) {
+    const val = defines.get(trimmed);
+    return val !== undefined && val !== "0" && val !== "false";
+  }
+  return trimmed !== "0" && trimmed !== "false";
+}
+
 /**
  * Standard PJSR preprocessor: expands #include <pjsr/...> and #include "...", supports
- * #define/#undef/#ifdef/#ifndef/#else/#endif, and strips #feature-* and #pragma directives so
- * bare V8 EvaluateScript can run official and third-party PJSR scripts directly.
+ * #define/#undef/#ifdef/#ifndef/#if/#elif/#else/#endif, and strips PJSR #feature-* / #pragma
+ * directives while preserving ES2022 JS private class fields/methods (e.g. `#tolerance`, `#catalogs`).
  */
 export function preprocessPjsrSource(
   source: string,
@@ -225,7 +240,8 @@ export function preprocessPjsrSource(
 
     for (const rawLine of lines) {
       const trimmed = rawLine.trim();
-      if (!trimmed.startsWith("#")) {
+      // Preserve normal JS lines AND ES2022 private class fields/methods (`#tolerance = ...`, `#catalogs = []`).
+      if (!trimmed.startsWith("#") || !PJSR_DIRECTIVE_RE.test(trimmed)) {
         if (isActive()) out.push(rawLine);
         continue;
       }
@@ -250,14 +266,19 @@ export function preprocessPjsrSource(
       const mIf = /^#if\s+(.+)$/.exec(trimmed);
       if (mIf) {
         const parent = isActive();
-        const expr = mIf[1]!.trim();
-        let cond = false;
-        const defMatch = /^defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)$/.exec(expr);
-        const notDefMatch = /^!\s*defined\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)$/.exec(expr);
-        if (defMatch) cond = defines.has(defMatch[1]!);
-        else if (notDefMatch) cond = !defines.has(notDefMatch[1]!);
-        else cond = expr !== "0" && expr !== "false";
+        const cond = evalIfExpression(mIf[1]!, defines);
         condStack.push({ parentActive: parent, active: parent && cond, taken: cond });
+        strippedDirectives++;
+        continue;
+      }
+      const mElif = /^#elif\s+(.+)$/.exec(trimmed);
+      if (mElif) {
+        if (condStack.length > 0) {
+          const top = condStack[condStack.length - 1]!;
+          const cond = !top.taken && evalIfExpression(mElif[1]!, defines);
+          top.active = top.parentActive && cond;
+          if (cond) top.taken = true;
+        }
         strippedDirectives++;
         continue;
       }

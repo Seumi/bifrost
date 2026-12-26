@@ -96,8 +96,9 @@ test("bundle publishes protocol and capabilities from actual script exports", as
   assert.deepEqual(result.operationNames, [
     "history.checkpoint", "history.describe", "history.list", "history.restore", "history.seek",
     "image.close", "image.describe", "image.list", "image.open", "image.save",
-    "native.image.gradient", "native.image.histogram", "native.image.neutrality",
-    "native.image.psf", "native.image.render", "native.image.wcs",
+    "native.image.artifact_scan", "native.image.channel_regression", "native.image.color_spectrum",
+    "native.image.diff_audit", "native.image.gradient", "native.image.histogram", "native.image.neutrality",
+    "native.image.noise_spectrum", "native.image.psf", "native.image.render", "native.image.wcs",
     "native.process.catalog", "native.process.metadata",
     "process.describe", "process.execute", "process.validate", "runtime.describe", "script.evaluate"
   ]);

@@ -25,7 +25,7 @@
 
 ## 2. Mandatory 7-Dimension Pre-Release Audit
 
-> **Fast Bifrost Quantitative Audit**: Run one combined `measure_image` call (`histogram`, `noise`, `neutrality`, `psf` including native 32-bit Star Post-Processing Artifact Audit, plus `regions` for before/after comparison), paired with `render_view(viewIds=[...], inline=true)` (full frame + 1:1 dust/core + 4×/6× bright stars).
+> **Fast Bifrost Quantitative Audit**: Run one combined `measure_image` call (`histogram`, `noise_spectrum` [optionally with `baselineViewId`], `color_spectrum`, `diff_audit`, `artifact_scan`, `neutrality`, `psf` including native 32-bit Star Post-Processing Artifact Audit, plus `regions` for before/after comparison), paired with `render_view(viewIds=[...], inline=true)` (full frame + 1:1 dust/core + 4×/6× bright stars).
 
 Verify every dimension before final export:
 

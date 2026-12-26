@@ -43,8 +43,8 @@ try {
   const entry = path.join(installedPackage, "build", "index.js");
   const defaults = [
     "clone_image", "get_history", "get_process_parameters", "get_request_status",
-    "inspect_image", "list_open_images", "manage_metadata", "manage_previews",
-    "manage_windows", "measure_image", "open_image", "render_view", "run_pipeline",
+    "inspect_image", "inspect_subframes", "list_open_images", "manage_metadata", "manage_previews",
+    "manage_windows", "measure_image", "open_image", "query_field_objects", "render_view", "run_pipeline",
     "run_process", "run_script", "save_image", "seek_history", "set_mask",
     "workspace_checkpoint",
   ];
@@ -63,7 +63,7 @@ try {
       if (JSON.stringify(names) !== JSON.stringify(expected))
         throw new Error(`Installed package has the wrong ${optional || "default"} tool surface: ${names.join(", ")}`);
       for (const tool of tools) {
-        if (tool.name !== "list_instances" && !tool.inputSchema.properties?.instanceId)
+        if (tool.name !== "list_instances" && tool.name !== "inspect_subframes" && !tool.inputSchema.properties?.instanceId)
           throw new Error(`Installed ${tool.name} lacks per-call instance routing`);
       }
       if (optional === "") {
@@ -79,7 +79,7 @@ try {
   }
 
   // Run the shipped npm script, not the checkout's installer. It must carry
-  // all three bundled skills (bifrost, bifrost-siril, astro-postprocessing-craft)
+  // all four bundled skills (bifrost, bifrost-siril, bifrost-saspro, astro-postprocessing-craft)
   // and their references into a client root without an MCP config file.
   const skillsRoot = path.join(temp, "skills");
   runNpm(["run", "skill:install", "--", "--dir", skillsRoot], installedPackage);
@@ -88,6 +88,7 @@ try {
     path.join("bifrost", "SKILL.md"),
     path.join("bifrost", "references", "facts.md"),
     path.join("bifrost-siril", "SKILL.md"),
+    path.join("bifrost-saspro", "SKILL.md"),
     path.join("astro-postprocessing-craft", "SKILL.md"),
     path.join("astro-postprocessing-craft", "references", "workflow-broadband.md"),
     path.join("astro-postprocessing-craft", "references", "workflow-narrowband.md"),
@@ -102,7 +103,7 @@ try {
     ]);
     if (!copied.equals(bundled)) throw new Error(`Installed skill file does not match package: ${rel}`);
   }
-  console.log("Installed 3 bundled skills (bifrost, bifrost-siril, astro-postprocessing-craft) OK");
+  console.log("Installed 4 bundled skills (bifrost, bifrost-siril, bifrost-saspro, astro-postprocessing-craft) OK");
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

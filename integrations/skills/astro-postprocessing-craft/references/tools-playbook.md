@@ -37,6 +37,9 @@
 - **Avoid plastic wax**: Apply **one restrained linear denoise** (`~0.60–0.85` depending on SNR) while deliberately preserving subtle organic micro-grain; never stack 2–3 heavy NXT passes that smear delicate filaments.
 - **Weak-channel fine sand**: If a single stretched weak channel retains `1–3 px` grit, apply one light high-frequency polish (`freq_scale = 3, iter = 1`).
 - **Cure `20–60 px` low-frequency color blotches**: AI denoisers often mistake large color mottling for signal. Split into **`CIE L*a*b*`**, leave **`L*` 100% untouched**, and run **6–7 layers of `MMT` chrominance wavelets** on `a*`/`b*` through a bright-ridge protection mask (drops low-frequency chroma noise by ~60% with zero sharpness loss; in Siril, perform equivalent Lab chroma smoothing via `run_siril_python`).
+- **Always audit the 4-scale spatial noise spectrum & Pareto fidelity after denoising/sharpening**: Global `MRS` noise can look deceptively clean (`0.004`) even while `15–45 px` dark pits or low-frequency mottling ruin nebulosity. Run `measure_image(metrics=[{ kind: "noise_spectrum", baselineViewId: beforeId }, { kind: "diff_audit", baselineViewId: beforeId, truthViewId: haId }])` (optionally passing `rect` over faint nebula gas) to inspect `1–3 px` fine noise, `4–12 px` micro-texture (`textureDropPct > 35%` triggers an automatic `overSmoothingAlert`), `16–48 px` dark-pit/mottling (`darkDipP90`, `darkPitFractionPct`, `skewness`, `darkPitRisk`), background SNR gain (dB) vs. nebula 8×8 SSIM (`paretoScore`), `2–5 px` dark-ringing moats, and cross-channel `Ha` texture authenticity (`hallucinationRisk`).
+- **Solve exact PCS continuum subtraction & HDR exposure ratios mathematically**: Instead of guessing `k` in `Ha - k*R` (or scaling `3s / 15s / 120s` HDR exposures), call `measure_image(viewIds=[haView], metrics=[{ kind: "channel_regression", referenceViewId: redView, mode: "pcs_continuum" }])` (or `mode: "hdr_scale"`). Theil-Sen + Huber IRLS returns exact `slopeK`, `interceptB`, `r2`, `predictedNegClipPct` (dark-ring over-subtraction risk), a 4-point `sensitivity` table, and a ready-to-paste `pixelMathExpression`.
+- **Scan for missed satellite trails & bright-star optical halos before stretching**: Run `measure_image(metrics=[{ kind: "artifact_scan" }])` on linear or starless masters—fast Radon transform returns exact `(x0, y0) -> (x1, y1)` pixel endpoints for residual satellite/airplane streaks, and extended `15–120 px` radial profiles flag optical/OIII filter halos above Moffat wings.
 
 ---
 
@@ -77,4 +80,23 @@
 
 - **Saturation**: Never push global saturation blindly. Pair a luminance mask (protecting dark sky `L <= 0.16` and star cores `L >= 0.94`) with hue-selective curves or `CIE L*a*b*` `C*` lifts. Check per-region `p90` saturation first—stop pushing any zone already near `0.85–0.90` to prevent gamut clipping.
 - **Preserve "gossamer haze"**: Drive regional color grading with **continuous physical channel ratios + wide feathering**—never hard-threshold masks with heavy solid-color replacements (turns airy nebulosity into blocky rock patches).
-- **`SCNR` (`rmgreen` in Siril)**: Apply with restraint; stacking heavy `SCNR` + heavy inverted `SCNR` turns golden-teal transitions into flat muddy brown.
+- **`SCNR` (`rmgreen` in Siril)**: Apply with restraint; stacking heavy `SCNR` + heavy inverted `SCNR` (or clamping `G -> min(R, B)`) destroys the `60°–195°` yellow/amber-teal bridge and turns warm-cool transitions into flat muddy brown.
+
+---
+
+## 9. Reusable Hardcore Post-Processing Recipes (Field-Tested on M42 & NGC 2264)
+
+1. **L-Preserving `CIE L*a*b*` Color Transfer / Palette Blend**:
+   - When combining a cleaner structural master (`base`) with an experimental color palette (`palette`) without altering texture or injecting new luminance noise: extract `L*` from `base` and `a*, b*` from both views via `ChannelExtraction(colorSpace: 2)`, optionally blend chrominance via `PixelMath` (`a_mix = k * a_palette + (1 - k) * a_base`, `b_mix = k * b_palette + (1 - k) * b_base`), and recombine `[L_base, a_mix, b_mix]` via `ChannelCombination(colorSpace: 2)`. Zero sharpness loss, zero new `16–48 px` luminance dark pits.
+2. **Hα Multiscale Multiplicative Texture Grafting (Cures `15–48 px` Dark Pits Without Waxing)**:
+   - When narrowband color stretching or chrominance denoising leaves `15–48 px` dark pits in gas clouds (flagged by `noise_spectrum`), graft clean medium/fine structure from your high-SNR `Hα` master without replacing large-scale shading:
+     1. Build a smooth low-pass envelope `Ha_lp` from stretched `Ha` (Gaussian/Convolution `sigma ~ 20–30 px`).
+     2. Compute a clamped unit-mean detail ratio: `Ha_detail = min(1.35, max(0.75, Ha / max(0.05, Ha_lp)))`.
+     3. Multiply into the target's `CIE L*` channel through a soft nebula-signal mask: `L_out = clamp(L_in * (1 + alpha * (Ha_detail - 1)))` (`alpha = 0.25–0.45`).
+     4. Re-check `noise_spectrum`: `16–48 px` `darkDipP90` drops cleanly while crisp filament texture stays organic.
+3. **Lossless `Screen` Star Recombination**:
+   - Verify `stars` background floor is strictly `0.000`, then run `PixelMath`: `1 - (1 - starless) * (1 - k * stars)` (`k = 0.85–1.0`). Preserves highlight roll-off and avoids dark cutout rings around stars.
+4. **WCS-Preserving Framing, Catalog Annotation & One-Call Multi-Deliverable Export**:
+   - Crop, pad matte borders, or rotate vertical portraits via `manage_metadata(action="crop_pad_wcs", mode="crop"|"pad"|"dynamic_crop", newId=...)` so `AstrometricSolution` remains intact.
+   - Discover objects inside the solved frame (and optionally render a clean annotated overlay JPEG) in one call via `query_field_objects(viewId=..., annotateInline=true)` using PixInsight's 40 built-in offline `.xesd` databases (`Sh2`, `LDN`, `LBN`, `Barnard`, `vdB`, `Open-Clusters`, `PN-SEC`, `SNR-Green`, `RN-Magakian`, `OpenNGC-Outlines`, plus `Messier`/`NGC-IC`).
+   - Export all final variants in one clean call via `save_image(viewId=..., deliverables=[{ filePath: "...master.xisf", bitDepth: "32f" }, { filePath: "...print.tif", bitDepth: "16", iccProfile: "sRGB" }, { filePath: "...full_srgb.jpg", bitDepth: "8", iccProfile: "sRGB", quality: 96 }, { filePath: "...social_3200.jpg", bitDepth: "8", iccProfile: "sRGB", maxEdge: 3200, quality: 92 }])` — sRGB ICC conversion/embedding is automatic and audit ledgers stay cleanly under `~/.bifrost/ledgers/` instead of cluttering `export/`.

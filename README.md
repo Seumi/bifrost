@@ -1,10 +1,10 @@
-# <img src="runtime/bifrost/assets/bifrost-icon.svg" width="44" align="absmiddle" alt="Bifrost" /> Bifrost — PixInsight & Siril MCP Bridge
+# <img src="runtime/bifrost/assets/bifrost-icon.svg" width="44" align="absmiddle" alt="Bifrost" /> Bifrost — PixInsight, Siril & Seti Astro Suite Pro MCP Bridge
 
 English | [简体中文](README.zh-CN.md)
 
-**Bifrost** (`bifrost-pixinsight`) is a dual-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting both **PixInsight 1.9.2+** and **Siril 1.4+** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
+**Bifrost** (`bifrost-pixinsight`) is a multi-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting **PixInsight 1.9.2+**, **Siril 1.4+**, and **Seti Astro Suite Pro 2.0+ (SASpro)** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
 
-It connects **PixInsight** (via a standalone C++20 PCL native module `Bifrost-pxm` + embedded ES5-compatible PJSR engine covering SpiderMonkey on 1.9.2–1.9.3 and V8 on 1.9.4+) and **Siril** (via a zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
+It connects **PixInsight** (standalone C++20 PCL native module `Bifrost-pxm` + embedded ES5-compatible PJSR engine covering SpiderMonkey on 1.9.2–1.9.3 and V8 on 1.9.4+), **Siril** (zero-compile `sirilpy` Live GUI bridge or auto-spawned headless `siril-cli` worker), and **Seti Astro Suite Pro** (zero-click `--run-script` PyQt6 Live GUI bridge + direct headless CLI for `process`, `cc`, `solve`, `quickstack`, `stack`) directly to AI agents such as **Antigravity**, **Claude Code / Desktop**, **Cursor**, and **Codex**.
 
 ---
 
@@ -13,7 +13,7 @@ It connects **PixInsight** (via a standalone C++20 PCL native module `Bifrost-px
 Just paste this repository URL into **Claude Code**, **Codex**, **Antigravity**, **Cursor**, or **Gemini CLI**:
 
 ```text
-Install and configure https://github.com/Seumi/bifrost on my machine. Detect whether PixInsight and/or Siril 1.4+ are installed, set up the matching runtime(s), register the Bifrost MCP server and skills, and verify connectivity.
+Install and configure https://github.com/Seumi/bifrost on my machine. Detect which of PixInsight, Siril 1.4+, and/or Seti Astro Suite Pro 2.0+ are installed, set up the matching runtime(s), register the Bifrost MCP server and skills, and verify connectivity.
 ```
 
 <details>
@@ -21,14 +21,14 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 
 1. **Detect the host environment**:
    - Check OS (`darwin` / `win32` / `linux`) and Node.js (`node -v`, require `>= 20`, tested on Node 22+).
-   - Detect PixInsight (`C:\Program Files\PixInsight`, `/Applications/PixInsight`, or `/opt/PixInsight`) and Siril 1.4+ (`siril-cli` on `PATH` or default OS app paths).
+   - Detect PixInsight (`C:\Program Files\PixInsight`, `/Applications/PixInsight`, or `/opt/PixInsight`), Siril 1.4+ (`siril-cli` on `PATH` or default OS app paths), and Seti Astro Suite Pro 2.0+ (`/Applications/SetiAstroSuitePro.app`, `SetiAstroSuitePro.exe`, or `setiastrosuitepro`).
 2. **Clone and build the MCP server**:
    ```bash
    git clone https://github.com/Seumi/bifrost.git
    cd bifrost
    npm ci && npm run build
    ```
-   Built MCP entrypoints: `build/unified-index.js` (PixInsight + Siril), `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only).
+   Built MCP entrypoints: `build/unified-index.js` (all 3 engines), `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only), `build/saspro-index.js` (Seti Astro Suite Pro only).
 3. **If PixInsight is installed**:
    - Detect the installed PixInsight version (`1.9.6+` → track `pi-1.9.6`, `1.9.4–1.9.5` → `pi-1.9.4-1.9.5`, `1.9.2–1.9.3` → `pi-1.9.2-1.9.3`), download the matching track + OS archive from `https://github.com/Seumi/bifrost/releases/latest` (e.g., `bifrost-pixinsight-<track>-windows-x64.zip`, `bifrost-pixinsight-<track>-macos-universal.zip` or `macos-x64.zip` for `1.9.2–1.9.3`, or `bifrost-pixinsight-<track>-linux-x64.tar.gz`), and verify against `SHA256SUMS.txt`. *(If no matching release asset is published yet, fall back to [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) Option B to build from source.)*
    - On **macOS only**, strip quarantine **before** signing: `xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`.
@@ -41,10 +41,12 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 4. **If Siril 1.4+ is installed**:
    - Headless `siril-cli` auto-spawns on the first tool call with zero extra setup.
    - For Live GUI mode, run `npm run siril:install`, then ask the user to click **Scripts → Refresh Scripts** and run **Scripts → Python Scripts → Bifrost_Bridge.py** in Siril 1.4+.
-5. **Register MCP server & Agent Skills**:
-   - Add `"bifrost"` to the user's MCP host config (`command: "node"`, `args: ["<abs-path-to-bifrost>/build/unified-index.js"]`, `env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`; use `build/index.js` or `build/siril-index.js` if the user wants a single engine).
-   - Install all 3 bundled skills (`bifrost`, `bifrost-siril`, `astro-postprocessing-craft`): `npm run skill:install -- --dir ~/.agents/skills` (verify with `npm run skill:verify -- --dir ~/.agents/skills`; pass `--skill <name>` to install a subset).
-6. **Hard Agent Guardrails**:
+5. **If Seti Astro Suite Pro 2.0+ is installed**:
+   - **Zero extra setup required!** When SASpro GUI is open, Bifrost attaches automatically via `SetiAstroSuitePro --run-script` on the first tool call; headless CLI commands (`run_saspro_cli`) also work even when the GUI is closed. *(Optional: `npm run saspro:install` adds a Scripts-menu entry.)*
+6. **Register MCP server & Agent Skills**:
+   - Add `"bifrost"` to the user's MCP host config (`command: "node"`, `args: ["<abs-path-to-bifrost>/build/unified-index.js"]`, `env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`; or use `build/index.js`, `build/siril-index.js`, or `build/saspro-index.js` for a single engine).
+   - Install all 4 bundled skills (`bifrost`, `bifrost-siril`, `bifrost-saspro`, `astro-postprocessing-craft`): `npm run skill:install -- --dir ~/.agents/skills` (verify with `npm run skill:verify -- --dir ~/.agents/skills`; pass `--skill <name>` to install a subset).
+7. **Hard Agent Guardrails**:
    - **Never** run macOS `codesign` or modify `Bifrost-pxm.<ext>` bytes after `Bifrost-pxm.xsgn` is generated.
    - **Never** force-kill a running PixInsight process without explicit user consent.
    - **Never** generate fake signing keys, print private keys, or commit credentials.
@@ -55,22 +57,31 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 
 ## Highlights
 
-- **PixInsight Native C++20 PCL Engine (`Bifrost-pxm`)**:
-  - Multi-threaded `pcl::PSFEstimator` 2D Moffat/Gaussian star fitting with 5-zone (center + four corners) field curvature/tilt analysis and bright-star concentric radial intensity profiles (`r = 0..14 px`).
+- **PixInsight Native C++20 PCL Engine (`Bifrost-pxm`, 28 ops / 13 native C++20)**:
+  - Multi-threaded `pcl::PSFEstimator` 2D Moffat/Gaussian star fitting with 5-zone (center + four corners) field curvature/tilt analysis, bright-star concentric radial intensity profiles (`r = 0..14 px`), and 32-bit Star Post-Processing Artifact Audit.
   - Direct pixel-loop 65,536-bin exact histograms (`p001..p999`, shadow/highlight clipping fractions, and CIE `L*` luminance) — processes a 36 MP RGB frame + PSF + WCS + noise in ~1.2 seconds.
+  - **5 Native C++20 Scientific Diagnostic Engines** (with automatic PJSR fallback on older modules and exact 32-bit NumPy parity in Siril & SASpro): `noise_spectrum` (4-scale CIE `L*a*b*` dark-pit/mottling/skewness + `baselineViewId` `>35%` over-smoothing alert), `color_spectrum` (12-sector astro hue/sat/lum + Muddy-Chroma Index + `C*(L*)` highlight washout curve + `∇h°` hue discontinuity + disk `referencePath` diff), `diff_audit` (background SNR gain dB vs. nebula 8×8 SSIM, `2–5 px` dark-ringing moats, Pareto score, and `Hα` `truthViewId` texture authenticity), `channel_regression` (Theil-Sen + Huber IRLS for exact `Ha - k*R` PCS continuum subtraction & HDR exposure scaling), and `artifact_scan` (fast Radon satellite/airplane trail pixel endpoints + `15–120 px` bright-star optical halo overflow).
+  - Offline catalog projection (`query_field_objects`) across PixInsight's 40 built-in `.xesd` databases (`Sh2`, `LDN`, `LBN`, `Barnard`, `vdB`, `Open-Clusters`, etc.) + `Messier`/`NGC-IC` CSVs with optional clean annotated overlays; WCS-preserving crop/matte-pad/rotated `DynamicCrop` (`manage_metadata(action="crop_pad_wcs")`); one-call multi-variant sRGB ICC `deliverables` export with centralized `~/.bifrost/ledgers/`.
   - Real `pcl::Process` catalog & parameter reflection (factory defaults immune to persisted GUI values, exact `[min..max]` ranges, enumeration elements, and descriptions), plus exact astrometric WCS inspection and bidirectional pixel ↔ celestial (ICRS RA/Dec) transforms.
-  - Built-in PJSR preprocessor expands `#include <pjsr/...>` and `#include "..."`, evaluates `#define/#undef/#ifdef/#ifndef/#if/#else/#endif`, and strips `#feature-*`/`#pragma` directives so official and third-party scripts (`ImageSolver`, `AnnotateImage`, `ColorMask`, `NBtoRGBStars`, `AutoDBE`, etc.) run headless without manual bundling.
+  - Built-in PJSR preprocessor expands `#include <pjsr/...>` and `#include "..."` (including inside `prelude`), evaluates `#define/#undef/#ifdef/#ifndef/#if/#else/#endif`, and strips `#feature-*`/`#pragma` directives while preserving ES2022 `#privateField` syntax so official and third-party scripts (`ImageSolver`, `AnnotateImage`, `ColorMask`, `NBtoRGBStars`, `AutoDBE`, etc.) run headless without manual bundling.
+- **Engine-Agnostic Batch Subframe Culler (`inspect_subframes`)**:
+  - Pure Node.js FITS (`.fit/.fits/.fts`, 8/16/32/-32/-64-bit, auto CFA Bayer green sub-grid) & XISF (`.xisf`, uncompressed + `zlib/zlib+sh/zstd/zstd+sh`) directory inspector that runs **without needing PixInsight, Siril, or SASpro open** — groups frames by `FILTER`, flags `cloud_or_haze`, `high_fwhm`, `trailing`, and `low_stars`, computes SubframeSelector-style integration weights (`0.05–1.0`), and supports dry-run or non-destructive quarantine moves (`moveRejectedTo` + `applyQuarantine:true`).
 - **Siril 1.4+ Engine — Free, Cross-Platform, Zero-Compile (`runtime/siril/`)**:
   - **Dual Execution Modes**: automatically prefers a **Live Siril GUI** bridge (`Scripts → Python Scripts → Bifrost_Bridge.py`) for real-time canvas, ROI, Undo/Redo, and STF display sync, and transparently falls back to an **auto-spawned headless `siril-cli`** worker when no GUI bridge is running (supports FITS, XISF, TIFF, DSLR RAW, SER, PNG, JPEG).
   - **Full Command, Pipeline & NumPy Control**: run any native Siril 1.4 command (`subsky`, `bgextract`, `platesolve`, `spcc`, `pcc`, `rmgreen`, `ght`, `asinh`, `mtf`, `starnet`, `deconv`, `denoise`, `pm`, `crop`, `calibrate`, `register`, `stack`), atomic multi-step pipelines (`run_siril_pipeline`), and custom 32-bit NumPy pixel processing (`run_siril_python`) with `siril` and `np` in scope.
   - **32-Bit Virtual Snapshots & Subframe Sequence Culling**: capture lossless 32-bit FITS snapshots (`manage_snapshots`) for instant A/B comparisons and safe rollbacks; inspect and cull `.seq` subframe sequences by FWHM, weighted FWHM, roundness, and sky background before stacking (`inspect_sequence` / `filter_sequence`).
   - **32-Bit Scientific Diagnostics**: shared `measure_image` diagnostics (histogram, noise, gradient, neutrality, 5-zone PSF/tilt + Star Post-Processing Artifact Audit for dark rings, clipped cores, chromatic fringes, chroma blotches, and non-Planckian stars, plus WCS).
+- **Seti Astro Suite Pro 2.0+ Engine — Zero-Click Live GUI + Headless CLI (`runtime/saspro/`)**:
+  - **Zero-Click Live GUI Attach**: when SASpro is open, Bifrost automatically invokes `SetiAstroSuitePro --run-script bifrost_saspro_bridge.py` (~0.3s, exit 0) to attach a persistent `bifrost/2` IPC server inside SASpro's PyQt6 event loop (~2ms RTT, modal-dialog safe, zero UI blocking).
+  - **Dynamic Tool Introspection & Execution**: reflects all live tools across `COMMAND_REGISTRY` (39 core commands including `abe`, `graxpert`, `background_neutral`, `sfcc`, `cosmic_clarity`, `remove_stars`, `syqon_starless`, `stat_stretch`, `ghs`, `star_stretch`, `wavescale_hdr`, `nbextract`, `plate_solve`, `aberration_ai`) and `tool_registry.TOOLS` (`clahe`, `levels`, `pedestal`, `rgb_align`, `satchroma`, `texture_clarity`) with exact parameter schemas, plus atomic pipelines (`run_saspro_pipeline`), live Python 3.12 + NumPy/SciPy/Astropy/OpenCV scripting (`run_saspro_python`), and direct headless CLI execution (`run_saspro_cli` for `process`, `cc`, `solve`, `quickstack`, `stack`) even when the GUI is closed.
+  - **Multi-Document Windows, Masks, Snapshots & Comparison Plates**: clone documents, attach/invert luminance masks, non-blocking window cleanup & live autostretch sync, lossless 32-bit virtual snapshots, astropy WCS astrometry, and 2–4 view labeled side-by-side comparison plates (`render_view(viewIds=[...])`).
 - **Native Inline Rendering & Multi-View Comparison Plates**:
-  - Zero-window native JPEG rendering and PixInsight `Bitmap + Graphics` labeled 2–4 view comparison sheets (`render_view(viewIds=[...], inline=true)`), with shared crop `rect`, shared `displayFunction`, and automatic temp-file cleanup.
-- **Three Flexible MCP Server Entrypoints**:
-  - **`bifrost`** (`build/unified-index.js`): unified dual-engine server that auto-detects and switches seamlessly between PixInsight and Siril.
+  - Zero-window native JPEG rendering and labeled 2–4 view comparison sheets (`render_view(viewIds=[...], inline=true)` on PixInsight and SASpro), with shared crop `rect`, consistent STF, and automatic temp-file cleanup.
+- **Four Flexible MCP Server Entrypoints**:
+  - **`bifrost`** (`build/unified-index.js`): unified 3-engine server that auto-detects and switches seamlessly between PixInsight, Siril, and Seti Astro Suite Pro.
   - **`bifrost-pixinsight`** (`build/index.js`): PixInsight-only MCP server.
   - **`bifrost-siril`** (`build/siril-index.js`): Siril-only MCP server (no PixInsight installation required).
+  - **`bifrost-saspro`** (`build/saspro-index.js`): Seti Astro Suite Pro-only MCP server (no PixInsight installation required).
 
 ---
 
@@ -78,13 +89,14 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
 
 | Path | Responsibility |
 | --- | --- |
-| [`runtime/bifrost/`](runtime/bifrost/) | Self-contained C++20 PCL native module (`Bifrost-pxm`), PCL-free `core` UDS/Named Pipe IPC server (`IpcServer`), and embedded ES5-compatible PJSR protocol primitives (23 `bifrost/2` operations, 8 native C++20). |
-| [`runtime/siril/`](runtime/siril/) | Zero-compile Siril 1.4+ Python bridge (`Bifrost_Bridge.py`, `bifrost_siril_bridge.py`) and 32-bit scientific metrics module (`siril_metrics.py`) implementing the same `bifrost/2` UDS/Named Pipe protocol for Live GUI & headless `siril-cli`. |
+| [`runtime/bifrost/`](runtime/bifrost/) | Self-contained C++20 PCL native module (`Bifrost-pxm`), PCL-free `core` UDS/Named Pipe IPC server (`IpcServer`), and embedded ES5-compatible PJSR protocol primitives (28 `bifrost/2` operations, 13 native C++20). |
+| [`runtime/siril/`](runtime/siril/) | Zero-compile Siril 1.4+ Python bridge (`Bifrost_Bridge.py`, `bifrost_siril_bridge.py`) and shared 32-bit scientific metrics & comparison-plate rendering module (`siril_metrics.py`) implementing `bifrost/2` UDS/Named Pipe IPC for Live GUI & headless `siril-cli`. |
+| [`runtime/saspro/`](runtime/saspro/) | Original MIT-licensed Seti Astro Suite Pro 2.0+ PyQt6 bridge (`bifrost_saspro_bridge.py`, `Bifrost_Bridge.py`) implementing zero-click `--run-script` attach, `bifrost/2` IPC, dynamic tool introspection, modal guards, and shared 32-bit metrics. |
 | [`packages/contracts/`](packages/contracts/) | Versioned `bifrost/2` protocol types and runtime validation schemas (`@bifrost/contracts`). |
-| [`packages/engine/`](packages/engine/) | Persistent NDJSON stream IPC client, PixInsight & Siril live discovery / auto-spawn session manager, PJSR `#include` preprocessor, measurement/render/workflow builders, and verified PixInsight behavior facts (`@bifrost/engine`). |
-| [`apps/mcp-server/`](apps/mcp-server/) | MCP server adapters (`@bifrost/mcp-server`) bundled to `build/unified-index.js`, `build/index.js` (PixInsight), and `build/siril-index.js` (Siril). |
-| [`integrations/skills/`](integrations/skills/) | Three bundled Agent Skills — [`bifrost`](integrations/skills/bifrost/SKILL.md) (PixInsight + verified `facts.md`), [`bifrost-siril`](integrations/skills/bifrost-siril/SKILL.md) (Siril 1.4+), and [`astro-postprocessing-craft`](integrations/skills/astro-postprocessing-craft/SKILL.md) (dual-engine deep-sky workflow craft, color aesthetics & 7-dimension release audit). |
-| [`tooling/`](tooling/) | Cross-platform build, signing, release packaging, Siril GUI bridge installer, verification, probe, boundary-check, and test tooling. |
+| [`packages/engine/`](packages/engine/) | Persistent NDJSON stream IPC client, PixInsight / Siril / SASpro session managers, PJSR `#include` preprocessor, measurement/render/workflow builders, and verified PixInsight behavior facts (`@bifrost/engine`). |
+| [`apps/mcp-server/`](apps/mcp-server/) | MCP server adapters (`@bifrost/mcp-server`) bundled to `build/unified-index.js`, `build/index.js` (PixInsight), `build/siril-index.js` (Siril), and `build/saspro-index.js` (SASpro). |
+| [`integrations/skills/`](integrations/skills/) | Four bundled Agent Skills — [`bifrost`](integrations/skills/bifrost/SKILL.md) (PixInsight + verified `facts.md`), [`bifrost-siril`](integrations/skills/bifrost-siril/SKILL.md) (Siril 1.4+), [`bifrost-saspro`](integrations/skills/bifrost-saspro/SKILL.md) (Seti Astro Suite Pro 2.0+), and [`astro-postprocessing-craft`](integrations/skills/astro-postprocessing-craft/SKILL.md) (cross-engine deep-sky workflow craft, color aesthetics & 7-dimension release audit). |
+| [`tooling/`](tooling/) | Cross-platform build, signing, release packaging, Siril & SASpro bridge installers, verification, probe, boundary-check, and test tooling. |
 | [`docs/`](docs/) | Protocol specification, image/history contracts, installation, verification, and MCP tool reference. |
 
 Dependency direction is strictly enforced by `npm run check:boundaries`:
@@ -93,6 +105,7 @@ Dependency direction is strictly enforced by `npm run check:boundaries`:
 packages/contracts  --->  packages/engine  --->  apps/mcp-server
 runtime/bifrost     (fully independent C++20 PCL module)
 runtime/siril       (fully independent Python sirilpy bridge)
+runtime/saspro      (fully independent MIT Python PyQt6 bridge)
 ```
 
 ---
@@ -150,15 +163,24 @@ Requires **Siril 1.4.0+** (`siril` / `siril-cli` installed on macOS, Windows, or
   2. In Siril 1.4+, click **Scripts → Refresh Scripts**, then run **Scripts → Python Scripts → Bifrost_Bridge.py**.
   3. Bifrost automatically detects and prefers the running Live GUI bridge over headless `siril-cli`.
 
+### 1C. Seti Astro Suite Pro 2.0+ Setup (Zero Setup, No Compiler or Signing)
+
+Requires **Seti Astro Suite Pro 2.0+** installed on macOS, Windows, or Linux.
+
+- **Zero-Click Live GUI Mode**: Simply open Seti Astro Suite Pro and configure the MCP server below (`bifrost` or `bifrost-saspro`). On the first tool call, Bifrost automatically locates `SetiAstroSuitePro` and runs `--run-script bifrost_saspro_bridge.py` (~0.3s) to attach its persistent `bifrost/2` bridge inside SASpro's PyQt6 event loop.
+- **Headless CLI Mode**: `run_saspro_cli` runs `process`, `cc`, `solve`, `quickstack`, `stack`, and `report` directly even when the SASpro GUI is closed.
+- **Optional Scripts Menu Entry**: Run `npm run saspro:install` if you also want a manual **Scripts → Bifrost → Bifrost Bridge** menu item.
+
 ### 2. Configure Your MCP Client
 
 Build locally (`npm install && npm run build`) or use `npx` once published to npm, then choose the entrypoint that fits your workflow:
 
 | Entrypoint | Local Path | `npx` Binary | Use Case |
 | --- | --- | --- | --- |
-| **Unified (PixInsight + Siril)** | `build/unified-index.js` | `bifrost` | One dual-engine server; auto-detects & switches seamlessly between PixInsight and Siril |
+| **Unified (PixInsight + Siril + SASpro)** | `build/unified-index.js` | `bifrost` | One 3-engine server; auto-detects & switches seamlessly between PixInsight, Siril, and SASpro |
 | **PixInsight only** | `build/index.js` | `bifrost-pixinsight` | Dedicated PixInsight MCP surface |
 | **Siril only** | `build/siril-index.js` | `bifrost-siril` | Dedicated Siril 1.4+ MCP surface (no PixInsight needed) |
+| **Seti Astro Suite Pro only** | `build/saspro-index.js` | `bifrost-saspro` | Dedicated SASpro 2.0+ MCP surface (no PixInsight needed) |
 
 Example MCP configuration (Antigravity, Claude Desktop / Code, Cursor, Codex, etc.):
 
@@ -176,7 +198,7 @@ Example MCP configuration (Antigravity, Claude Desktop / Code, Cursor, Codex, et
 }
 ```
 
-Or use `build/index.js` (PixInsight only) / `build/siril-index.js` (Siril only), or with `npx`:
+Or use `build/index.js` (PixInsight only), `build/siril-index.js` (Siril only), or `build/saspro-index.js` (SASpro only), or with `npx`:
 
 ```json
 {
@@ -194,14 +216,63 @@ Or use `build/index.js` (PixInsight only) / `build/siril-index.js` (Siril only),
 
 ### 3. Install the Agent Skills (Optional)
 
-Install all three bundled Agent Skills — **PixInsight** (`bifrost` + verified `facts.md`), **Siril 1.4+** (`bifrost-siril`), and the shared **Deep-Sky Post-Processing Craft Guide** (`astro-postprocessing-craft`) — into your agent's skills directory in one command:
+Install all four bundled Agent Skills — **PixInsight** (`bifrost` + verified `facts.md`), **Siril 1.4+** (`bifrost-siril`), **Seti Astro Suite Pro 2.0+** (`bifrost-saspro`), and the shared **Deep-Sky Post-Processing Craft Guide** (`astro-postprocessing-craft`) — into your agent's skills directory in one command:
 
 ```bash
 npm run skill:install -- --dir ~/.agents/skills
 npm run skill:verify -- --dir ~/.agents/skills
 ```
 
-*(Pass `--skill bifrost,astro-postprocessing-craft` or `--skill bifrost-siril,astro-postprocessing-craft` to install only a subset.)*
+*(Pass `--skill bifrost-saspro,astro-postprocessing-craft` or any comma-separated subset to install selectively.)*
+
+---
+
+## Upgrading
+
+Already installed Bifrost? Paste this prompt into your AI Agent — or follow the 4-layer checklist below:
+
+```text
+Upgrade my local Bifrost installation (https://github.com/Seumi/bifrost): pull and rebuild the MCP server, sync the bundled Agent Skills, check whether my PixInsight Bifrost-pxm module needs a binary upgrade (and guide me through local CodeSign if so), reload Siril/SASpro bridges if installed, and verify with a live probe.
+```
+
+<details>
+<summary><strong>Agent Upgrade Playbook (deterministic instructions for AI coding agents)</strong></summary>
+
+1. **Pull & rebuild the MCP server**:
+   ```bash
+   cd <path-to-bifrost>
+   git pull --ff-only
+   npm ci && npm run build
+   ```
+   *(If the user runs Bifrost via `npx`, note that restarting their MCP client picks up the latest npm release.)*
+2. **Sync bundled Agent Skills**:
+   - Locate where the user installed Bifrost skills (commonly `~/.agents/skills` or `~/.gemini/config/plugins/bifrost-pixinsight/skills`) and run:
+     ```bash
+     npm run skill:install -- --dir <skills-dir>
+     npm run skill:verify -- --dir <skills-dir>
+     ```
+3. **Check whether PixInsight's native `Bifrost-pxm` module needs updating**:
+   - Run `npm run bifrost:probe` (if PI is running) and compare the live runtime `version` and `operations.length` against `runtime/bifrost/version.lock.json` and `runtime/bifrost/manifest.json` (currently `28` operations / `13` native C++20 PCL ops).
+   - **Note**: Newer MCP metrics automatically fall back to PJSR on older modules; upgrading `Bifrost-pxm` unlocks full native C++20 speed (`float32_native`). Also switch release tracks if the user upgraded PixInsight across PCL ABI boundaries (`1.9.2–1.9.3` → `1.9.4–1.9.5` → `1.9.6+`).
+   - If upgrading via **GitHub Releases** (user local signing):
+     1. Download the matching track + OS archive from `https://github.com/Seumi/bifrost/releases/latest` and verify `SHA256SUMS.txt`.
+     2. *(macOS only)* Run `xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib` **before** signing.
+     3. **While PixInsight is open**, ask the user to sign the new `Bifrost-pxm.<ext>` via **Script → Development → CodeSign** using their existing `.xssk` keys file (~10 seconds; never fabricate `.xsgn` keys and never re-run macOS `codesign` afterwards).
+     4. Ask the user to click **Stop** in the Bifrost panel and close PixInsight (never force-kill without consent), then replace **both** `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in the PixInsight modules directory.
+     5. Ask the user to relaunch PixInsight (**no need to re-register** in `Install Modules…`) and verify with `npm run bifrost:probe`.
+   - If upgrading from **source** with a developer signing key: run `npm run bifrost:build`, `PI_SIGN_KEY_FILE=... npm run bifrost:sign && npm run bifrost:verify`, close PixInsight with user consent, run `npm run bifrost:install`, relaunch PixInsight, and verify with `npm run bifrost:probe`.
+4. **Refresh Siril / SASpro bridges (if installed)**:
+   - **Siril**: stop any lingering headless worker (`list_instances(sirilAction="stop_cli")`) so the next call spawns with updated `runtime/siril/`; for Live GUI mode, re-run `npm run siril:install` if the menu wrapper changed and re-run **Scripts → Python Scripts → Bifrost_Bridge.py** in Siril.
+   - **Seti Astro Suite Pro**: detach the old live bridge (`list_instances(sasproAction="detach_gui")`) or restart SASpro so the next call auto-attaches the updated `runtime/saspro/bifrost_saspro_bridge.py` via `--run-script`; optionally re-run `npm run saspro:install`.
+5. **Remind the user to restart/reload their MCP host** so newly added MCP tools and updated parameter schemas become visible.
+
+</details>
+
+**Manual 4-step upgrade summary**:
+1. **MCP Server**: `git pull && npm ci && npm run build`, then reload/restart your MCP host.
+2. **Skills**: `npm run skill:install -- --dir ~/.agents/skills && npm run skill:verify -- --dir ~/.agents/skills`.
+3. **PixInsight module** *(when `npm run bifrost:probe` shows an older native op count, or after upgrading PixInsight across `1.9.3 / 1.9.5 / 1.9.6`)*: download new archive → *(macOS)* `xattr -dr com.apple.quarantine` → sign in running PI via **CodeSign** with your existing `.xssk` → **Stop** & close PI → overwrite both `Bifrost-pxm.<ext>` & `Bifrost-pxm.xsgn` → relaunch PI (no re-registration needed). See [docs/runtime/bifrost/installation.md#upgrading](docs/runtime/bifrost/installation.md#upgrading).
+4. **Siril / SASpro bridges**: restart `Bifrost_Bridge.py` in Siril GUI (or `stop_cli`), or detach/re-attach SASpro (`detach_gui` / restart SASpro).
 
 ---
 
@@ -209,26 +280,35 @@ npm run skill:verify -- --dir ~/.agents/skills
 
 Flat, strict JSON Schemas (zero `prefixItems` or tuple arrays) for broad compatibility across MCP hosts. See [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md) for the full PixInsight contract.
 
-### PixInsight Engine (`bifrost-pixinsight` / unified)
+### PixInsight Engine (`bifrost-pixinsight` / unified — 21 default + 4 optional)
 
 | Group | Tools | Capabilities |
 | --- | --- | --- |
-| **Images & Windows (6)** | `list_open_images`, `inspect_image`, `open_image`, `clone_image`, `save_image`, `manage_windows` | Window inspection, lossless XISF saving, non-destructive deliverable export (`bitDepth`/`iccProfile`/`maxEdge`/`quality`), batch close/iconize/show, and live GUI STF sync (`auto`/`auto_unlinked`/`reset`/`explicit`). |
-| **ROI, Masks & Metadata (3)** | `set_mask`, `manage_previews`, `manage_metadata` | Mask attach/invert/toggle, ROI Previews (`Window->Preview01`), FITS keyword read/write, and cross-window FITS/WCS/`RGBWorkingSpace` copy. |
-| **Measurement & Rendering (2)** | `measure_image`, `render_view` | Single-call mixed PJSR (`statistics`, `noise`, `gradient`, `neutrality`, `stars`, `structure_color`, `regions`) + native C++20 PCL (`psf`, `histogram`, `wcs`) metrics; inline JPEG previews & 2–4 view native labeled comparison plates. |
-| **Processes & Scripts (5)** | `get_process_parameters`, `run_process`, `run_pipeline`, `run_script`, `get_request_status` | Installed process catalog (omit `processId`), native PCL parameter metadata & preflight validation, process or desktop Process Icon execution (`iconId`), atomic multi-step pipelines with guaranteed cleanup, inline or file PJSR execution with `#include` preprocessing, and async status polling. |
+| **Images & Windows (6)** | `list_open_images`, `inspect_image`, `open_image`, `clone_image`, `save_image`, `manage_windows` | Compact default window list (`verbose:false`), WCS-preserving cloning, lossless XISF saving + one-call multi-variant sRGB ICC `deliverables` export (`~/.bifrost/ledgers/`), glob `closeMatching` + `keepIds`, desktop `arrangeIcons`, GUI STF sync, and guarded `quitHost`. |
+| **ROI, Masks & Metadata (3)** | `set_mask`, `manage_previews`, `manage_metadata` | Mask attach/invert/toggle, ROI Previews (`Window->Preview01`), FITS keyword read/write, cross-window FITS/WCS/`RGBWorkingSpace` copy, and WCS-preserving `crop_pad_wcs` (crop, matte border pad, rotated `DynamicCrop`). |
+| **Measurement, Catalogs, Subframes & Rendering (4)** | `measure_image`, `query_field_objects`, `inspect_subframes`, `render_view` | Native C++20 PCL (with automatic PJSR fallback) `psf`, `histogram`, `wcs`, `gradient`, `neutrality`, `noise_spectrum`, `color_spectrum`, `diff_audit`, `channel_regression`, `artifact_scan` + PJSR `statistics`/`noise`/`stars`/`structure_color`/`regions`; offline `.xesd`/CSV catalog projection & annotated overlays; engine-agnostic disk FITS/XISF subframe batch culling; inline JPEG & 2–4 view comparison plates (including local disk reference images). |
+| **Processes & Scripts (5)** | `get_process_parameters`, `run_process`, `run_pipeline`, `run_script`, `get_request_status` | Installed process catalog (omit `processId`), native PCL parameter metadata & preflight validation, process or desktop Process Icon execution (`iconId`), atomic multi-step pipelines with guaranteed cleanup, inline or file PJSR execution with `#include` preprocessing (including `prelude`), and async status polling. |
 | **History & Checkpoints (3)** | `get_history`, `seek_history`, `workspace_checkpoint` | Paginated history inspection with bookmarks, deterministic history navigation, and lossless 32-bit XISF workspace save/restore with a standalone 1-click `restore_workspace.js`. |
-| **Optional Extensions (4)** | `discover_assets`, `render_critic_pack`, `export_container`, `list_instances` | Enabled via `BIFROST_MCP_OPTIONAL_TOOLS`: disk PJSR script & desktop Process Icon discovery, blind QA critic packs, native XPSM ProcessContainer export, and multi-instance discovery. |
+| **Optional Extensions (4)** | `discover_assets`, `render_critic_pack`, `export_container`, `list_instances` | Enabled via `BIFROST_MCP_OPTIONAL_TOOLS`: disk PJSR script & desktop Process Icon discovery, blind QA critic packs, native XPSM ProcessContainer export, and multi-instance health/heartbeat discovery. |
 
-### Siril 1.4+ Engine (`bifrost-siril` / unified)
+### Siril 1.4+ Engine (`bifrost-siril` / unified — 19 default)
 
 | Group | Tools | Capabilities |
 | --- | --- | --- |
 | **Images, Display & Snapshots (6)** | `list_open_images`, `inspect_image`, `open_image`, `save_image`, `manage_snapshots`, `manage_display` | Load/save FITS/XISF/TIFF/RAW/PNG/JPEG, capture/restore lossless 32-bit virtual snapshots for A/B comparison, and get/set/clear live GUI ROI & STF display sync. |
 | **Commands, Pipelines & Python (4)** | `run_siril_command`, `run_siril_pipeline`, `run_siril_python`, `set_working_directory` | Execute any Siril 1.4 command (`subsky`, `bgextract`, `spcc`, `ght`, `rmgreen`, `starnet`, `deconv`, `denoise`, `platesolve`, `pm`, etc.), atomic pipelines with auto before/after snapshots, custom 32-bit NumPy/Python via `sirilpy`, and working directory management (`cd`). |
-| **Subframe Sequence QC (2)** | `inspect_sequence`, `filter_sequence` | Inspect `.seq` per-frame FWHM, weighted FWHM, roundness, sky background, and star counts, and cull outlier subframes before stacking. |
-| **Measurement & Rendering (2)** | `measure_image`, `render_view` | 32-bit scientific diagnostics (histogram, noise, gradient, neutrality, 5-zone PSF/tilt + Star Post-Processing Artifact Audit, WCS) and MTF-stretched inline JPEG previews with 1:1 ROI crops. |
+| **Subframe & Sequence QC (3)** | `inspect_subframes`, `inspect_sequence`, `filter_sequence` | Engine-agnostic disk FITS/XISF batch subframe culling & quarantine (`inspect_subframes`), plus Siril `.seq` per-frame FWHM/roundness/background inspection and exclusion before stacking. |
+| **Measurement, Catalogs & Rendering (3)** | `measure_image`, `query_field_objects`, `render_view` | Full 32-bit scientific diagnostics (`histogram`, `noise`, `noise_spectrum`, `color_spectrum`, `diff_audit`, `channel_regression`, `artifact_scan`, `gradient`, `neutrality`, `psf`, `wcs`), offline CSV catalog projection & annotated overlays, and 1–4 view comparison plates (including disk reference images). |
 | **History & Instances (3)** | `get_history`, `seek_history`, `list_instances` | FITS processing history inspection, relative Undo/Redo (`delta`), named undo states, and Live GUI / headless `siril-cli` worker management. |
+
+### Seti Astro Suite Pro 2.0+ Engine (`bifrost-saspro` / unified — 20 default)
+
+| Group | Tools | Capabilities |
+| --- | --- | --- |
+| **Documents, Masks & Snapshots (8)** | `list_open_images`, `inspect_image`, `open_image`, `save_image`, `clone_image`, `manage_windows`, `set_mask`, `manage_snapshots` | Multi-document open/save/clone (XISF, FITS, TIFF, RAW, PNG, JPEG with batch `deliverables` + `maxEdge`), non-blocking window close (`closeIds`/`closeMatching`/`closeAllExcept`)/activate/rename/autostretch sync, luminance mask attach/invert/remove, and lossless 32-bit virtual snapshots. |
+| **Dynamic Tools, Pipelines, Python & CLI (5)** | `get_saspro_tools`, `run_saspro_tool`, `run_saspro_pipeline`, `run_saspro_python`, `run_saspro_cli` | Live catalog & typed schema reflection across `COMMAND_REGISTRY` + `tool_registry.TOOLS` (`abe`, `cosmic_clarity` incl. **Cosmic Clarity AI5** & **DarkStar AI5**, `graxpert`, `sfcc`, `stat_stretch`, `ghs`, `remove_stars`, `wavescale_hdr`, `clahe`, `satchroma`, etc.), modal-safe execution & atomic pipelines, live Python 3.12 + NumPy/SciPy/Astropy/OpenCV scripting, and headless CLI (`process`, `cc`, `solve`, `quickstack`, `stack`). |
+| **Measurement, Catalogs, Subframes & Rendering (4)** | `measure_image`, `query_field_objects`, `inspect_subframes`, `render_view` | Shared 32-bit diagnostics (`histogram`, `noise`, `noise_spectrum`, `color_spectrum`, `diff_audit`, `channel_regression`, `artifact_scan`, `gradient`, `neutrality`, `psf`, real `astropy.wcs` WCS), offline CSV catalog projection & annotated overlays, engine-agnostic FITS/XISF batch subframe culling, and inline 1–4 view comparison plates (including disk reference images). |
+| **History & Instances (3)** | `get_history`, `seek_history`, `list_instances` | Live per-document undo/redo stack inspection, relative/position history seek, and zero-click `--run-script` GUI attach/detach. |
 
 ---
 
@@ -258,10 +338,11 @@ npm run bifrost:install   # Local developer install helper (close PixInsight fir
 npm run bifrost:probe     # Probe the running Bifrost PixInsight instance
 ```
 
-**Siril 1.4+ Live GUI Bridge**:
+**Siril 1.4+ & Seti Astro Suite Pro 2.0+ Optional Scripts-Menu Installers**:
 
 ```bash
 npm run siril:install     # Install Bifrost_Bridge.py into Siril 1.4+'s Python scripts directory
+npm run saspro:install    # Optional: install Bifrost_Bridge.py into SASpro's Scripts menu
 ```
 
 ---
@@ -270,7 +351,7 @@ npm run siril:install     # Install Bifrost_Bridge.py into Siril 1.4+'s Python s
 
 | Environment Variable | Legacy Fallback | Default | Purpose |
 | --- | --- | --- | --- |
-| `BIFROST_ENGINE` | — | Auto-detected | Default active engine for unified `bifrost` (`pixinsight` or `siril`) |
+| `BIFROST_ENGINE` | — | Auto-detected | Default active engine for unified `bifrost` (`pixinsight`, `siril`, or `saspro`) |
 | `BIFROST_HOME` | `SOTHIS_BIFROST_HOME` | `~/.bifrost` | PixInsight runtime spool directory root |
 | `BIFROST_INSTANCE` | `SOTHIS_BIFROST_INSTANCE` | `1` | Default PixInsight instance ID |
 | `BIFROST_MCP_OPTIONAL_TOOLS` | `SOTHIS_MCP_OPTIONAL_TOOLS` | *(empty)* | Comma-separated optional PixInsight tools or `all` |
@@ -282,12 +363,16 @@ npm run siril:install     # Install Bifrost_Bridge.py into Siril 1.4+'s Python s
 | `BIFROST_SIRIL_HOME` | — | `~/.bifrost/siril` | Siril bridge spool & snapshot directory root |
 | `BIFROST_SIRIL_WD` | — | *(current dir)* | Initial Siril working directory (`cd`) for headless worker |
 | `BIFROST_SIRIL_SCRIPTS_DIR` | — | Auto-detected | Override Siril Python scripts directory for `npm run siril:install` |
+| `BIFROST_SASPRO_BIN` | — | Auto-detected | Explicit path to `SetiAstroSuitePro` executable |
+| `BIFROST_SASPRO_AUTO_ATTACH` | — | `1` (enabled) | Automatically attach via `--run-script` when SASpro GUI is running |
+| `BIFROST_SASPRO_HOME` | — | `~/.bifrost/saspro` | SASpro bridge spool & snapshot directory root |
+| `BIFROST_SASPRO_SCRIPTS_DIR` | — | Auto-detected | Override SASpro user scripts directory for `npm run saspro:install` |
 
 ---
 
 ## Safety & Security
 
-`run_process`, `run_script`, `run_siril_command`, and `run_siril_python` execute with full PixInsight / Siril host capabilities and are not sandboxed. On PixInsight, Bifrost requires explicit opt-in via the **Start** button and binds every request to a fresh per-session token. Always save important work (e.g., via `workspace_checkpoint` in PixInsight or `manage_snapshots` in Siril) before running destructive operations. See [SECURITY.md](SECURITY.md) for details.
+`run_process`, `run_script`, `run_siril_command`, `run_siril_python`, `run_saspro_tool`, `run_saspro_python`, and `run_saspro_cli` execute with full PixInsight / Siril / Seti Astro Suite Pro host capabilities and are not sandboxed. On PixInsight, Bifrost requires explicit opt-in via the **Start** button and binds every request to a fresh per-session token. Always save important work (e.g., via `workspace_checkpoint` in PixInsight or `manage_snapshots` in Siril / SASpro) before running destructive operations. See [SECURITY.md](SECURITY.md) for details.
 
 ---
 

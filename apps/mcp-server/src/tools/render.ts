@@ -62,7 +62,7 @@ export function registerRenderTools(server: McpServer, bifrost: BifrostPort, opt
       viewId: z.string().min(1).optional()
         .describe("Single view ID to render (mutually exclusive with viewIds)"),
       viewIds: z.array(z.string().min(1)).min(2).max(4).optional()
-        .describe("2 to 4 view IDs to render as a pure-PixInsight native labeled side-by-side comparison plate (mutually exclusive with viewId)"),
+        .describe("2 to 4 open view IDs OR absolute paths to local reference images (.jpg/.png/.tif — rendered as-is without double-stretching) as a labeled side-by-side comparison plate (mutually exclusive with viewId)"),
       labels: z.array(z.string().min(1)).max(4).optional()
         .describe("For viewIds comparison: optional custom titles per tile (defaults to viewIds)"),
       columns: z.number().int().min(1).max(4).optional()

@@ -5,6 +5,8 @@ import { registerProcessingTools } from "./tools/processing.js";
 import { registerSessionTools } from "./tools/session.js";
 import { registerExportTools } from "./tools/export.js";
 import { registerMeasurementTools } from "./tools/measurement.js";
+import { registerCatalogTools } from "./tools/catalogs.js";
+import { registerSubframeTools } from "./tools/subframes.js";
 import { registerRenderTools } from "./tools/render.js";
 import { registerStudioTools } from "./tools/studio.js";
 import { registerPlanTools } from "./tools/plan.js";
@@ -20,7 +22,7 @@ declare const __BIFROST_ICON_URI__: string;
 const version = __BIFROST_VERSION__;
 const iconUri = __BIFROST_ICON_URI__;
 
-/** Register the default tool surface (19 core tools) plus explicitly selected optional extensions (up to 4) and opt-in Studio UI (`options.studio`). */
+/** Register the default tool surface (21 core tools) plus explicitly selected optional extensions (up to 4) and opt-in Studio UI (`options.studio`). */
 export function createServer(bifrost: BifrostClient, options: ServerOptions = {}): McpServer {
   const enabled = optionalTools(options);
   const studioEnabled = Boolean(options.studio);
@@ -35,6 +37,8 @@ export function createServer(bifrost: BifrostClient, options: ServerOptions = {}
   registerWorkspaceTools(server, bifrost);
   if (enabled.has("export_container")) registerExportTools(server, bifrost);
   registerMeasurementTools(server, bifrost);
+  registerCatalogTools(server, bifrost);
+  registerSubframeTools(server, bifrost);
   registerRenderTools(server, bifrost, { criticPack: enabled.has("render_critic_pack"), studio: studioEnabled });
   if (studioEnabled) {
     registerStudioTools(server, bifrost);

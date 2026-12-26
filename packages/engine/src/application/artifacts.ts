@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { appendFile, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { appendFile, mkdir, stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { resolveBifrostHome } from "../bifrost/config.js";
 
 const writes = new Map<string, Promise<void>>();
 
@@ -15,8 +16,30 @@ export async function withArtifactWrite<T>(file: string, operation: () => Promis
   finally { if (writes.get(key) === settled) writes.delete(key); }
 }
 
+/** Resolve the centralized ledger path under ~/.bifrost/ledgers/ so export folders stay 100% clean. */
+export function resolveLedgerPath(
+  file: string,
+  env: NodeJS.ProcessEnv = process.env,
+  sidecar = false,
+): string {
+  const absPath = resolve(file);
+  if (sidecar || env.BIFROST_LEGACY_SIDECAR_LEDGER === "1") {
+    return `${absPath}.sothis.jsonl`;
+  }
+  const ledgerRoot = env.BIFROST_LEDGER_DIR?.trim()
+    ? resolve(env.BIFROST_LEDGER_DIR.trim())
+    : join(resolveBifrostHome(env), "ledgers");
+  const hash = createHash("sha256").update(absPath).digest("hex").slice(0, 16);
+  const safeBase = basename(absPath).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 64) || "artifact";
+  return join(ledgerRoot, `${safeBase}.${hash}.jsonl`);
+}
+
 /** Record an artifact receipt without claiming that a disk byte hash proves pixel-for-pixel equality with PixInsight memory. */
-export async function recordArtifact(file: string, source: unknown, options: { persist?: boolean; kind: string }) {
+export async function recordArtifact(
+  file: string,
+  source: unknown,
+  options: { persist?: boolean; kind: string; sidecar?: boolean },
+) {
   const path = resolve(file);
   try {
     const info = await stat(path);
@@ -29,7 +52,9 @@ export async function recordArtifact(file: string, source: unknown, options: { p
     const record = { artifactId: randomUUID(), kind: options.kind, path, createdAt: new Date().toISOString(),
       bytes: info.size, sha256: hash.digest("hex"), source, pixelEqualityChecked: false };
     if (options.persist !== false) {
-      const ledgerPath = path + ".sothis.jsonl";
+      const ledgerPath = resolveLedgerPath(path, process.env, Boolean(options.sidecar));
+      const dir = ledgerPath.slice(0, Math.max(0, ledgerPath.lastIndexOf(process.platform === "win32" ? "\\" : "/")));
+      if (dir) await mkdir(dir, { recursive: true });
       await appendFile(ledgerPath, JSON.stringify(record) + "\n", { encoding: "utf8", mode: 0o600 });
       return { ...record, recorded: true, ledgerPath };
     }

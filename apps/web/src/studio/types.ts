@@ -192,7 +192,7 @@ export interface OpenImageView {
   kind: "main" | "preview";
 }
 
-export type HostEngineKind = "pixinsight" | "siril" | "generic";
+export type HostEngineKind = "pixinsight" | "siril" | "saspro" | "generic";
 
 export interface StudioHostCapabilities {
   multiView: boolean;

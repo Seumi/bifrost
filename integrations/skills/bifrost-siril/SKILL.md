@@ -14,7 +14,7 @@ Bifrost Siril connects seamlessly to **Siril 1.4+** in two modes using one unifi
 1. **Inspect & Establish Baseline**:
    - Call `list_open_images` or `open_image` to load the target FITS/XISF/TIFF.
    - Capture an initial 32-bit snapshot with `manage_snapshots(action="create", name="00_linear")` so you can always compare against or roll back to the starting state.
-   - Run `measure_image` (`histogram`, `noise`, `gradient`, `neutrality`, `psf`, `wcs`) and `render_view` to inspect visually and quantitatively.
+   - Run `measure_image` (`histogram`, `noise`, `noise_spectrum` [with optional `baselineViewId` >35% texture-drop check], `color_spectrum` [perceptual colorimetry + optional `referencePath` diff], `diff_audit`, `channel_regression`, `artifact_scan`, `gradient`, `neutrality`, `psf`, `wcs`), `query_field_objects`, and `render_view` (including 2–4 view comparison plates with disk reference images) to inspect visually and quantitatively.
 
 2. **Safe Processing with Automatic Snapshots & Undo**:
    - Use `run_siril_command` for individual Siril commands (`subsky`, `bgextract`, `platesolve`, `spcc`, `pcc`, `rmgreen`, `ght`, `asinh`, `mtf`, `autostretch`, `starnet`, `deconv`, `denoise`, `pm`, `crop`).
@@ -22,7 +22,8 @@ Bifrost Siril connects seamlessly to **Siril 1.4+** in two modes using one unifi
    - Use `run_siril_python` for custom 32-bit NumPy math (`siril` and `np` are in scope; wrap pixel writes in `with siril.image_lock(): siril.set_image_pixeldata(arr)`).
    - Use `seek_history(delta=-1)` / `manage_snapshots(action="restore", name=...)` to roll back cleanly.
 
-3. **Subframe Sequence Quality Control (Siril Superpower)**:
+3. **Subframe & Sequence Quality Control**:
+   - Call `inspect_subframes(directory=...)` on any FITS/XISF folder on disk (even before creating a `.seq` sequence) for per-filter FWHM, eccentricity/trailing, cloud/haze detection, composite weights, and safe quarantine.
    - Call `inspect_sequence` to review per-frame FWHM, weighted FWHM, roundness, sky background, and star counts on a loaded `.seq` sequence.
    - Call `filter_sequence(maxFwhm=..., minRoundness=..., maxBackground=...)` to exclude outlier subframes before stacking.
 

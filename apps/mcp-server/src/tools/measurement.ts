@@ -11,16 +11,26 @@ type PjsrMetricInput = Parameters<typeof measureImageScript>[1][number];
 const rectInputSchema = z.array(z.number().int()).length(4);
 const flatMetricInputSchema = z.object({
   kind: z.enum([
-    "statistics", "noise", "gradient", "neutrality", "stars", "structure_color", "regions",
-    "psf", "histogram", "wcs",
-  ]).describe("Metric kind: PJSR (statistics/noise/gradient/neutrality/stars/structure_color/regions) or native C++20 PCL (psf/histogram/wcs)"),
+    "statistics", "noise", "noise_spectrum", "color_spectrum", "diff_audit", "channel_regression", "artifact_scan",
+    "gradient", "neutrality", "stars", "structure_color", "regions", "psf", "histogram", "wcs",
+  ]).describe("Metric kind: native C++20 PCL scientific ops (psf/histogram/wcs/gradient/neutrality/noise_spectrum/color_spectrum/diff_audit/channel_regression/artifact_scan with automatic PJSR fallback) or PJSR (statistics/noise/stars/structure_color/regions)"),
   gridSize: z.number().int().min(2).max(9).optional().describe("For 'gradient': grid size (default 5)"),
   boxFraction: z.number().min(0.01).max(0.2).optional().describe("For 'gradient': sample box fraction (default 0.04)"),
-  mode: z.enum(["linear", "poststretch"]).optional().describe("For 'neutrality': required, 'linear' or 'poststretch'"),
+  mode: z.enum(["linear", "poststretch", "pcs_continuum", "hdr_scale"]).optional()
+    .describe("For 'neutrality': 'linear' or 'poststretch'; for 'channel_regression': 'pcs_continuum' (default) or 'hdr_scale'"),
   signalChannel: z.enum(["R", "G", "B"]).optional().describe("For 'neutrality': dominant signal channel (default 'R')"),
-  targetSamples: z.number().int().min(1).max(1000000).optional().describe("For 'neutrality'/'structure_color'/'regions': sample count"),
+  targetSamples: z.number().int().min(1).max(1000000).optional().describe("For 'neutrality'/'structure_color'/'color_spectrum'/'channel_regression'/'regions': sample count"),
   maxStars: z.number().int().min(10).max(5000).optional().describe("For 'stars' (max 1000, default 200) or native 'psf' (max 5000, default 500)"),
-  rect: rectInputSchema.optional().describe("For 'structure_color' or native 'histogram': optional crop [x0,y0,x1,y1]"),
+  rect: rectInputSchema.optional().describe("For 'structure_color'/'noise_spectrum'/'color_spectrum'/'diff_audit'/'channel_regression'/'histogram': optional crop [x0,y0,x1,y1]"),
+  baselineViewId: z.string().min(1).optional().describe("For 'diff_audit' (required) or 'noise_spectrum' (optional before/after retention & >35% over-smoothing check): baseline view ID"),
+  truthViewId: z.string().min(1).optional().describe("For 'diff_audit': optional high-SNR truth channel view ID (e.g. Ha) for hallucinated-detail audit"),
+  referenceViewId: z.string().min(1).optional().describe("For 'channel_regression' (required): reference channel view ID (e.g. R for Ha-k*R PCS continuum subtraction, or short exposure for HDR scale)"),
+  referencePath: z.string().min(1).optional().describe("For 'color_spectrum': optional absolute path to a local disk reference image (.jpg/.png/.tif) for 12-sector hue/sat/lum spectral diff"),
+  includeBackground: z.boolean().optional().describe("For 'color_spectrum': include dark sky background pixels (default false — analyzes signal/nebula pixels only)"),
+  maxTrails: z.number().int().min(1).max(32).optional().describe("For 'artifact_scan': max satellite/airplane linear trails to report (default 8)"),
+  trailSnrThreshold: z.number().min(3).max(30).optional().describe("For 'artifact_scan': Radon trail SNR threshold (default 6.0)"),
+  maxHaloStars: z.number().int().min(1).max(32).optional().describe("For 'artifact_scan': max bright stars to audit for 15-120px optical halos (default 8)"),
+  maxHaloRadiusPx: z.number().int().min(30).max(300).optional().describe("For 'artifact_scan': outer radial scan limit in pixels for star halos (default 120)"),
   tileGrid: z.number().int().min(2).max(12).optional().describe("For 'structure_color': tile grid (default 6)"),
   regions: z.array(z.object({
     name: z.string().min(1),
@@ -46,6 +56,38 @@ const strictRect = z.tuple([z.number().int(), z.number().int(), z.number().int()
 const strictMetricSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("statistics") }).strict(),
   z.object({ kind: z.literal("noise") }).strict(),
+  z.object({
+    kind: z.literal("noise_spectrum"),
+    rect: strictRect.optional(),
+    baselineViewId: z.string().min(1).optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("color_spectrum"),
+    rect: strictRect.optional(),
+    referencePath: z.string().min(1).optional(),
+    includeBackground: z.boolean().default(false),
+    targetSamples: z.number().int().min(1000).max(1000000).default(120000),
+  }).strict(),
+  z.object({
+    kind: z.literal("diff_audit"),
+    baselineViewId: z.string().min(1),
+    truthViewId: z.string().min(1).optional(),
+    rect: strictRect.optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("channel_regression"),
+    referenceViewId: z.string().min(1),
+    mode: z.enum(["pcs_continuum", "hdr_scale"]).default("pcs_continuum"),
+    rect: strictRect.optional(),
+    targetSamples: z.number().int().min(1000).max(1000000).default(120000),
+  }).strict(),
+  z.object({
+    kind: z.literal("artifact_scan"),
+    maxTrails: z.number().int().min(1).max(32).default(8),
+    trailSnrThreshold: z.number().min(3).max(30).default(6.0),
+    maxHaloStars: z.number().int().min(1).max(32).default(8),
+    maxHaloRadiusPx: z.number().int().min(30).max(300).default(120),
+  }).strict(),
   z.object({ kind: z.literal("gradient"), gridSize: z.number().int().min(2).max(9).default(5), boxFraction: z.number().min(0.01).max(0.2).default(0.04) }).strict(),
   z.object({ kind: z.literal("neutrality"), mode: z.enum(["linear", "poststretch"]), signalChannel: z.enum(["R", "G", "B"]).default("R"),
     targetSamples: z.number().int().min(10000).max(1000000).default(150000) }).strict(),
@@ -75,7 +117,20 @@ const strictMetricSchema = z.discriminatedUnion("kind", [
 ]);
 
 type ValidatedMetric = z.infer<typeof strictMetricSchema>;
+type NativeCapableMetric = Extract<
+  ValidatedMetric,
+  { kind: "psf" | "histogram" | "wcs" | "gradient" | "neutrality" | "noise_spectrum" | "color_spectrum" | "diff_audit" | "channel_regression" | "artifact_scan" }
+>;
 const NATIVE_ONLY_KINDS = new Set(["psf", "histogram", "wcs"]);
+const HYBRID_NATIVE_OPS: Partial<Record<ValidatedMetric["kind"], string>> = {
+  gradient: "native.image.gradient",
+  neutrality: "native.image.neutrality",
+  noise_spectrum: "native.image.noise_spectrum",
+  color_spectrum: "native.image.color_spectrum",
+  diff_audit: "native.image.diff_audit",
+  channel_regression: "native.image.channel_regression",
+  artifact_scan: "native.image.artifact_scan",
+};
 
 const batchSchema = z.object({ complete: z.boolean(), sourceStateUnchanged: z.boolean(), measurements: z.array(z.object({
   metricIndex: z.number().int().nonnegative(), kind: z.string(), viewIds: z.array(z.string()), ok: z.boolean(),
@@ -100,13 +155,14 @@ function formatNativeMetricError(op: string, error: unknown): string {
 
 export function registerMeasurementTools(server: McpServer, bifrost: BifrostPort): void {
   defineTool(server, bifrost, "measure_image",
-    "Measure one or more views with only the requested metrics. Supports PJSR metrics (statistics, noise, gradient, " +
-      "neutrality, stars, structure_color, regions) and native C++20 PCL scientific metrics in the same call: " +
-      "'psf' (multi-threaded Moffat/Gaussian 5-zone FWHM/eccentricity, per-channel RGB bright-star radial profiles, " +
-      "and 32-bit post-processing star artifact audit: core clipping/bleaching, dark ringing moats, chromatic fringing, " +
-      "azimuthal chroma blotches, non-Planckian magenta/green stars, hard cutout edges, and worst-offender gallery), " +
-      "'histogram' (exact 65536-bin quantiles p001..p999, clipping rates, CIE L*), and 'wcs' (astrometric scale/FOV/rotation & RA/Dec transforms). " +
-      "Partial failure returns isError:true while preserving all completed measurements.", {
+    "Measure one or more views with only the requested metrics. Runs natively in C++20 PCL (with automatic PJSR fallback on older modules): " +
+      "'noise_spectrum' (4-scale CIE L*a*b* spectrum, per-band skewness/dark-pit fraction, optional baselineViewId before/after retention & >35% over-smoothing alert), " +
+      "'color_spectrum' (12-sector astro hue/sat/lum, Muddy-Chroma Index, C*(L*) highlight washout curve, ∇h° hue discontinuity, optional referencePath spectral Diff), " +
+      "'diff_audit' (baselineViewId vs candidate: bg SNR gain dB, nebula 8x8 SSIM, dark-ringing moats, Pareto score, optional truthViewId Ha texture authenticity check), " +
+      "'channel_regression' (Theil-Sen + Huber IRLS robust fit for PCS Ha-k*R continuum subtraction & HDR exposure scaling, predicted negative-clip risk, ready PixelMath), " +
+      "'artifact_scan' (fast Radon satellite/airplane trail detector with pixel endpoints + 15-120px extended bright-star optical halo scanner), " +
+      "'psf' (multi-threaded 5-zone FWHM/eccentricity/tilt + 32-bit Star Post-Processing Artifact Audit), 'histogram' (65536-bin quantiles + CIE L*), 'wcs', " +
+      "'gradient', 'neutrality', 'statistics', 'noise', 'stars', 'structure_color', 'regions'.", {
       viewIds: z.array(z.string().min(1)).min(1).max(8),
       metrics: z.array(flatMetricInputSchema).min(1).max(16).default([{ kind: "statistics" }]),
     }, async ({ viewIds, metrics }, target) => {
@@ -117,18 +173,16 @@ export function registerMeasurementTools(server: McpServer, bifrost: BifrostPort
         const pjsrEntries: Array<{ origIndex: number; metric: PjsrMetricInput }> = [];
         const nativeEntries: Array<{
           origIndex: number;
-          metric: Extract<ValidatedMetric, { kind: "psf" | "histogram" | "wcs" | "gradient" | "neutrality" }>;
+          metric: NativeCapableMetric;
         }> = [];
 
         for (let i = 0; i < validated.length; ++i) {
           const m = validated[i]!;
-          const nativeOp = m.kind === "gradient" ? "native.image.gradient"
-            : m.kind === "neutrality" ? "native.image.neutrality"
-            : null;
+          const nativeOp = HYBRID_NATIVE_OPS[m.kind] ?? null;
           if (NATIVE_ONLY_KINDS.has(m.kind) || (nativeOp !== null && advertisedOps.has(nativeOp))) {
             nativeEntries.push({
               origIndex: i,
-              metric: m as Extract<ValidatedMetric, { kind: "psf" | "histogram" | "wcs" | "gradient" | "neutrality" }>,
+              metric: m as NativeCapableMetric,
             });
           } else {
             pjsrEntries.push({ origIndex: i, metric: m as PjsrMetricInput });
@@ -152,11 +206,7 @@ export function registerMeasurementTools(server: McpServer, bifrost: BifrostPort
 
         for (const entry of nativeEntries) {
           const { origIndex, metric } = entry;
-          const op = metric.kind === "psf" ? "native.image.psf"
-            : metric.kind === "histogram" ? "native.image.histogram"
-            : metric.kind === "wcs" ? "native.image.wcs"
-            : metric.kind === "gradient" ? "native.image.gradient"
-            : "native.image.neutrality";
+          const op = HYBRID_NATIVE_OPS[metric.kind] ?? `native.image.${metric.kind}`;
           let fellBackToPjsr = false;
           for (const viewId of viewIds) {
             const args: Record<string, unknown> = { viewId };
@@ -174,10 +224,32 @@ export function registerMeasurementTools(server: McpServer, bifrost: BifrostPort
             } else if (metric.kind === "gradient") {
               args.gridSize = metric.gridSize;
               args.boxFraction = metric.boxFraction;
-            } else {
+            } else if (metric.kind === "neutrality") {
               args.mode = metric.mode;
               args.signalChannel = metric.signalChannel;
               args.targetSamples = metric.targetSamples;
+            } else if (metric.kind === "noise_spectrum") {
+              if (metric.rect) args.rect = [...metric.rect];
+              if (metric.baselineViewId) args.baselineViewId = metric.baselineViewId;
+            } else if (metric.kind === "color_spectrum") {
+              if (metric.rect) args.rect = [...metric.rect];
+              if (metric.referencePath) args.referencePath = metric.referencePath;
+              args.includeBackground = metric.includeBackground;
+              args.targetSamples = metric.targetSamples;
+            } else if (metric.kind === "diff_audit") {
+              args.baselineViewId = metric.baselineViewId;
+              if (metric.truthViewId) args.truthViewId = metric.truthViewId;
+              if (metric.rect) args.rect = [...metric.rect];
+            } else if (metric.kind === "channel_regression") {
+              args.referenceViewId = metric.referenceViewId;
+              args.mode = metric.mode;
+              if (metric.rect) args.rect = [...metric.rect];
+              args.targetSamples = metric.targetSamples;
+            } else if (metric.kind === "artifact_scan") {
+              args.maxTrails = metric.maxTrails;
+              args.trailSnrThreshold = metric.trailSnrThreshold;
+              args.maxHaloStars = metric.maxHaloStars;
+              args.maxHaloRadiusPx = metric.maxHaloRadiusPx;
             }
             try {
               const data = await bound.request(op, args as never);

@@ -66,10 +66,36 @@ Close PixInsight completely, then copy **both** `Bifrost-pxm.<ext>` and `Bifrost
 
 ### Upgrading
 
-When a new GitHub Release ships:
-1. Click **Stop** in the Bifrost panel and close PixInsight.
-2. Download the new `Bifrost-pxm.<ext>`, re-run **Script → Development → CodeSign** with your existing `.xssk` keys file (click **Run**, takes ~10 seconds), and replace both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in the modules directory.
-3. Relaunch PixInsight (no need to re-register).
+A full Bifrost upgrade has up to **4 layers** depending on what changed in the release:
+
+1. **MCP Server & CLI** (always):
+   - From a Git clone:
+     ```bash
+     cd /path/to/bifrost
+     git pull
+     npm ci && npm run build
+     ```
+   - Or if using `npx`, restart your MCP client (or clear the `npx` cache) so the latest npm version is picked up.
+   - **Restart / reload your MCP client** (Antigravity, Claude Desktop/Code, Cursor, Codex) so any newly added tools or schemas appear.
+2. **Agent Skills** (recommended on every release):
+   ```bash
+   npm run skill:install -- --dir ~/.agents/skills   # or your client's skills directory
+   npm run skill:verify -- --dir ~/.agents/skills
+   ```
+3. **PixInsight Native Module (`Bifrost-pxm`)** — required when a release adds or updates native C++20 PCL operations (check your running module version and operation count via `npm run bifrost:probe`; note that newer MCP metrics automatically fall back to PJSR on older modules, so upgrading the native binary unlocks native speed without breaking older installs):
+   1. **Download** the new `Bifrost-pxm.<dll|dylib|so>` matching your PixInsight version track (`pi-1.9.6`, `pi-1.9.4-1.9.5`, or `pi-1.9.2-1.9.3`) and OS from [GitHub Releases](https://github.com/Seumi/bifrost/releases) (verify with `SHA256SUMS.txt`).
+      - **Upgrading PixInsight itself?** When moving across ABI tracks (e.g. `1.9.5 → 1.9.6`), switch to the matching release archive.
+   2. *(macOS only)* Remove quarantine **before** signing:
+      ```bash
+      xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
+      ```
+   3. **While PixInsight is still open**, re-run **Script → Development → CodeSign** with your existing `.xssk` keys file (click **+ Add Files** → select the new `Bifrost-pxm.<ext>` → enter password → **Run**, ~10 seconds) to generate the new `Bifrost-pxm.xsgn` beside it. *(Developer CLI alternative: `PI_SIGN_KEY_FILE=/path/to/key.json npm run bifrost:sign && npm run bifrost:verify`.)*
+   4. Click **Stop** in the Bifrost panel and **close PixInsight completely**.
+   5. Replace **both** `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in PixInsight's modules directory (or run `npm run bifrost:install` if building from source).
+   6. Relaunch PixInsight (**no need to re-register** in `Install Modules…`), click **Start** (if auto-start is off), and verify the new version & operation count with `npm run bifrost:probe`.
+4. **Siril 1.4+ & Seti Astro Suite Pro 2.0+ Bridges** (zero signing):
+   - **Siril**: Headless `siril-cli` automatically loads the updated `runtime/siril/` code on next spawn (if a worker is running, call `list_instances(sirilAction="stop_cli")` or restart the MCP server). In **Live GUI mode**, re-run `npm run siril:install` if the menu wrapper changed, then re-launch **Scripts → Python Scripts → Bifrost_Bridge.py** in Siril.
+   - **Seti Astro Suite Pro**: Call `list_instances(sasproAction="detach_gui")` (or restart SASpro) so the next tool call hot-attaches the updated `runtime/saspro/bifrost_saspro_bridge.py` via `--run-script`. If you use the optional Scripts menu entry, re-run `npm run saspro:install`.
 
 ---
 

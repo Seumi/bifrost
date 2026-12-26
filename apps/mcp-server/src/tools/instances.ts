@@ -5,10 +5,26 @@ import { jsonContent, jsonErrorContent } from "@bifrost/engine/pjsr/exec";
 
 export function registerInstanceTools(server: McpServer, client: BifrostClient): void {
   defineTool(server, client, "list_instances",
-    "Discover live Bifrost runtimes over native IPC without publishing a PixInsight request. Pass instanceId on any runtime tool call to select its target; this query does not change the default.", {}, async () => {
+    "Discover live Bifrost runtimes and perform a non-blocking out-of-band GUI heartbeat check (reports whether PixInsight's main thread is idle, executing an active request, or unresponsive/hung). Pass instanceId on any runtime tool call to select its target; this query does not change the default.", {}, async () => {
       try {
+        const started = Date.now();
         const instances = await client.discoverInstances();
-        return jsonContent({ instances, defaultEndpoint: client.getEndpoint(), defaultInstanceId: client.getInstanceId() });
+        const heartbeatMs = Date.now() - started;
+        const health = instances.map((inst) => ({
+          instanceId: inst.instanceId,
+          live: inst.live,
+          compatible: inst.compatible,
+          state: inst.runtime?.state ?? (inst.live ? "unknown" : "down"),
+          activeRequestId: inst.runtime?.activeId || null,
+          busy: inst.runtime?.state === "executing",
+        }));
+        return jsonContent({
+          instances,
+          health,
+          heartbeatMs,
+          defaultEndpoint: client.getEndpoint(),
+          defaultInstanceId: client.getInstanceId(),
+        });
       } catch (error) { return jsonErrorContent(error); }
     }, false);
 }

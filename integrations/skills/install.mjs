@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 export const SKILL_NAME = "bifrost";
-export const SKILL_NAMES = ["bifrost", "bifrost-siril", "astro-postprocessing-craft"];
+export const SKILL_NAMES = ["bifrost", "bifrost-siril", "bifrost-saspro", "astro-postprocessing-craft"];
 export const SOURCE_DIR = path.join(repoRoot, "integrations", "skills", SKILL_NAME);
 
 export function skillSourceDir(skillName = SKILL_NAME) {

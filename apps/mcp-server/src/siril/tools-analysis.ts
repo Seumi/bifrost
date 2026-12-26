@@ -51,15 +51,26 @@ const densityModeSchema = z.enum(["guided", "pro"]);
 
 const flatSirilMetricSchema = z.object({
   kind: z.enum([
-    "statistics", "noise", "gradient", "neutrality", "psf", "histogram", "wcs",
+    "statistics", "noise", "noise_spectrum", "color_spectrum", "diff_audit", "channel_regression", "artifact_scan",
+    "gradient", "neutrality", "psf", "histogram", "wcs",
   ]).describe("32-bit scientific metric kind"),
   gridSize: z.number().int().min(2).max(9).optional().describe("For 'gradient': grid size (default 5)"),
   boxFraction: z.number().min(0.01).max(0.2).optional().describe("For 'gradient': sample box fraction (default 0.04)"),
-  mode: z.enum(["linear", "poststretch"]).optional().describe("For 'neutrality': 'linear' or 'poststretch'"),
+  mode: z.enum(["linear", "poststretch", "pcs_continuum", "hdr_scale"]).optional()
+    .describe("For 'neutrality': 'linear'/'poststretch'; for 'channel_regression': 'pcs_continuum'/'hdr_scale'"),
   signalChannel: z.enum(["R", "G", "B"]).optional().describe("For 'neutrality': dominant signal channel (default 'R')"),
-  targetSamples: z.number().int().min(1000).max(1000000).optional().describe("For 'neutrality': sample budget"),
+  targetSamples: z.number().int().min(1000).max(1000000).optional().describe("For 'neutrality'/'color_spectrum'/'channel_regression': sample budget"),
   maxStars: z.number().int().min(10).max(5000).optional().describe("For 'psf': max stars (default 500)"),
-  rect: rectSchema.optional().describe("For 'histogram': optional crop [x0, y0, x1, y1]"),
+  rect: rectSchema.optional().describe("For 'histogram'/'noise_spectrum'/'color_spectrum'/'diff_audit'/'channel_regression': optional crop [x0, y0, x1, y1]"),
+  baselineViewId: z.string().min(1).optional().describe("For 'diff_audit' (required) or 'noise_spectrum' (optional before/after retention): baseline snapshot/view ID"),
+  truthViewId: z.string().min(1).optional().describe("For 'diff_audit': optional high-SNR truth snapshot/view ID (e.g. Ha)"),
+  referenceViewId: z.string().min(1).optional().describe("For 'channel_regression' (required): reference channel snapshot/view ID"),
+  referencePath: z.string().min(1).optional().describe("For 'color_spectrum': optional local disk reference image path for 12-sector hue/sat/lum diff"),
+  includeBackground: z.boolean().optional().describe("For 'color_spectrum': include dark sky background (default false)"),
+  maxTrails: z.number().int().min(1).max(32).optional().describe("For 'artifact_scan': max linear trails to detect (default 8)"),
+  trailSnrThreshold: z.number().min(3).max(30).optional().describe("For 'artifact_scan': Radon trail SNR threshold (default 6.0)"),
+  maxHaloStars: z.number().int().min(1).max(32).optional().describe("For 'artifact_scan': max bright stars for 15-120px optical halo audit (default 8)"),
+  maxHaloRadiusPx: z.number().int().min(30).max(300).optional().describe("For 'artifact_scan': max halo scan radius px (default 120)"),
   psfType: z.enum(["moffat", "moffat4", "moffat25", "gaussian"]).optional().describe("For 'psf': model label"),
   radialProfiles: z.number().int().min(0).max(20).optional().describe("For 'psf': bright stars to extract concentric RGB radial profiles for (default 5)"),
   includeLuminance: z.boolean().optional().describe("For 'histogram': include CIE L* luminance quantiles (default true)"),
@@ -214,9 +225,12 @@ export function registerSirilAnalysisTools(
     "measure_image",
     "Run 32-bit scientific measurements on Siril's active canvas or any saved snapshot: " +
       "'histogram' (65536-bin quantiles p001..p999, clipping, CIE L*), 'noise' (per-channel robust MAD noise), " +
-      "'gradient' (NxN background grid, corner spread, fitted plane), 'neutrality' (linear/poststretch RGB sky neutrality), " +
-      "'psf' (5-zone FWHM/eccentricity/thetaDeg tilt square, bright-star RGB radial profiles, and full 32-bit Star Post-Processing Artifact Audit), " +
-      "and 'wcs' (astrometric scale, FOV, rotation, RA/Dec transforms).",
+      "'noise_spectrum' (4-scale CIE L*a*b* dark-pit/mottling/skewness + optional baselineViewId >35% over-smoothing check), " +
+      "'color_spectrum' (12-sector hue/sat/lum + Muddy-Chroma Index + C*(L*) washout + ∇h° banding + optional referencePath diff), " +
+      "'diff_audit' (baselineViewId vs candidate: SNR gain dB, nebula SSIM, dark-ringing moats, Pareto score, optional truthViewId check), " +
+      "'channel_regression' (Theil-Sen + Huber IRLS robust fit for PCS Ha-k*R & HDR scaling), " +
+      "'artifact_scan' (Radon satellite trail endpoints + 15-120px extended optical star halos), " +
+      "'gradient', 'neutrality', 'psf' (5-zone tilt square + Star Post-Processing Artifact Audit), and 'wcs'.",
     {
       viewIds: z.array(z.string().min(1)).min(1).max(8).default(["current"]),
       metrics: z.array(flatSirilMetricSchema).min(1).max(16).default([{ kind: "histogram" }]),
@@ -233,6 +247,28 @@ export function registerSirilAnalysisTools(
           if (m.kind === "histogram" || m.kind === "statistics") {
             if (m.rect) reqArgs.rect = [...m.rect];
             if (m.includeLuminance !== undefined) reqArgs.includeLuminance = m.includeLuminance;
+          } else if (m.kind === "noise_spectrum") {
+            if (m.rect) reqArgs.rect = [...m.rect];
+            if (m.baselineViewId) reqArgs.baselineViewId = m.baselineViewId;
+          } else if (m.kind === "color_spectrum") {
+            if (m.rect) reqArgs.rect = [...m.rect];
+            if (m.referencePath) reqArgs.referencePath = m.referencePath;
+            if (m.includeBackground !== undefined) reqArgs.includeBackground = m.includeBackground;
+            if (m.targetSamples !== undefined) reqArgs.targetSamples = m.targetSamples;
+          } else if (m.kind === "diff_audit") {
+            if (m.baselineViewId) reqArgs.baselineViewId = m.baselineViewId;
+            if (m.truthViewId) reqArgs.truthViewId = m.truthViewId;
+            if (m.rect) reqArgs.rect = [...m.rect];
+          } else if (m.kind === "channel_regression") {
+            if (m.referenceViewId) reqArgs.referenceViewId = m.referenceViewId;
+            if (m.mode) reqArgs.mode = m.mode;
+            if (m.rect) reqArgs.rect = [...m.rect];
+            if (m.targetSamples !== undefined) reqArgs.targetSamples = m.targetSamples;
+          } else if (m.kind === "artifact_scan") {
+            if (m.maxTrails !== undefined) reqArgs.maxTrails = m.maxTrails;
+            if (m.trailSnrThreshold !== undefined) reqArgs.trailSnrThreshold = m.trailSnrThreshold;
+            if (m.maxHaloStars !== undefined) reqArgs.maxHaloStars = m.maxHaloStars;
+            if (m.maxHaloRadiusPx !== undefined) reqArgs.maxHaloRadiusPx = m.maxHaloRadiusPx;
           } else if (m.kind === "gradient") {
             if (m.gridSize !== undefined) reqArgs.gridSize = m.gridSize;
             if (m.boxFraction !== undefined) reqArgs.boxFraction = m.boxFraction;
@@ -285,30 +321,42 @@ export function registerSirilAnalysisTools(
     server,
     port,
     "render_view",
-    "Render Siril's active canvas or a saved snapshot with MTF autostretch ('auto', 'auto_unlinked', 'asis'), optional 1:1 pixel crop, and return an inline preview image for visual inspection.",
+    "Render Siril's active canvas or a saved snapshot (single view via `viewId`, OR a 2–4 view labeled side-by-side comparison plate via `viewIds`, which may mix live views, snapshots, and local disk reference images `.jpg`/`.png`/`.tif`) with MTF autostretch ('auto', 'auto_unlinked', 'asis'), optional 1:1 pixel crop, and inline preview image return.",
     {
-      viewId: z.string().min(1).default("current").describe("Target view or snapshot ID ('current' for active canvas)"),
+      viewId: z.string().min(1).optional().describe("Target view or snapshot ID (omit or 'current' for active canvas)"),
+      viewIds: z.array(z.string().min(1)).min(2).max(4).optional().describe("2–4 views, snapshots, or local disk reference image paths (.jpg/.png/.tif) for a labeled side-by-side comparison plate"),
+      labels: z.array(z.string().min(1)).max(4).optional().describe("Optional custom titles for each tile in a comparison plate"),
+      columns: z.number().int().min(1).max(4).optional().describe("Optional column count for a comparison plate"),
       stf: stfModeSchema.default("auto").describe("Stretch transfer mode"),
       rect: rectSchema.optional().describe("Optional crop [x0, y0, x1, y1] in top-down display pixels"),
-      maxEdge: z.number().int().min(128).max(4096).default(1600).describe("Maximum rendered output edge in pixels"),
+      maxEdge: z.number().int().min(128).max(4096).default(1600).describe("Maximum rendered output edge (or per-tile edge for comparison plates)"),
       quality: z.number().int().min(40).max(100).default(90).describe("JPEG quality (when JPEG encoding is available)"),
       outputPath: z.string().min(1).optional().describe("Optional path to persist rendered preview"),
+      inline: z.boolean().optional().describe("Include inline base64 image in MCP response (defaults true when outputPath is omitted)"),
     },
-    async ({ viewId, stf, rect, maxEdge, quality, outputPath }, target) => {
+    async ({ viewId, viewIds, labels, columns, stf, rect, maxEdge, quality, outputPath, inline }, target) => {
       const targetPath = outputPath ? resolve(outputPath) : join(tmpdir(), `bifrost-siril-render-${randomUUID()}.jpg`);
       const keepFile = Boolean(outputPath);
       const started = Date.now();
       try {
-        const raw = await target.request("native.image.render", {
-          viewId,
+        const reqArgs: Record<string, unknown> = {
           outputPath: targetPath,
           stf,
           ...(rect ? { rect: [...rect] } : {}),
-          maxEdge,
           quality,
-        }) as Record<string, unknown>;
+        };
+        if (viewIds && viewIds.length >= 2) {
+          reqArgs.viewIds = viewIds;
+          reqArgs.maxTileEdge = Math.min(2048, maxEdge);
+          if (labels) reqArgs.labels = labels;
+          if (columns !== undefined) reqArgs.columns = columns;
+        } else {
+          reqArgs.viewId = viewId ?? "current";
+          reqArgs.maxEdge = maxEdge;
+        }
+        const raw = await target.request("native.image.render", reqArgs as never) as Record<string, unknown>;
         const info = await stat(targetPath);
-        if (!info.isFile() || info.size === 0) throw new Error(`Render produced an empty file for ${viewId}`);
+        if (!info.isFile() || info.size === 0) throw new Error(`Render produced an empty file for ${viewId ?? viewIds?.join(",")}`);
         const bytes = await readFile(targetPath);
         const mimeType = typeof raw.mimeType === "string" ? raw.mimeType : "image/jpeg";
         const renderMs = Date.now() - started;
@@ -319,12 +367,15 @@ export function registerSirilAnalysisTools(
           ...(keepFile ? { outputPath: targetPath } : {}),
           runtime: target.identity ?? null,
         };
+        const useInline = inline ?? true;
         return {
           structuredContent: { data: meta },
-          content: [
-            { type: "image" as const, data: bytes.toString("base64"), mimeType },
-            { type: "text" as const, text: JSON.stringify(meta) },
-          ],
+          content: useInline
+            ? [
+                { type: "image" as const, data: bytes.toString("base64"), mimeType },
+                { type: "text" as const, text: JSON.stringify(meta) },
+              ]
+            : [{ type: "text" as const, text: JSON.stringify(meta) }],
         };
       } catch (err) {
         return jsonErrorContent(err);
@@ -334,6 +385,74 @@ export function registerSirilAnalysisTools(
         }
       }
     },
+  );
+
+  defineTool(
+    server,
+    port,
+    "query_field_objects",
+    "Query installed offline astronomical CSV catalogs (Messier, NGC, IC, LDN, Sh2, Stars) against a WCS-solved Siril canvas/snapshot. " +
+      "Returns exact pixel (x, y) positions, angular diameters, and frame overlap, and can optionally render a labeled annotation JPEG overlay.",
+    {
+      viewId: z.string().min(1).default("current").describe("Solved view or snapshot ID ('current' for active canvas)"),
+      listCatalogs: z.boolean().default(false).describe("List installed offline CSV catalogs instead of querying a view"),
+      catalogs: z.array(z.string().min(1)).max(24).optional().describe("Catalog IDs to query (e.g. ['Messier','NGC','IC','Sh2','LDN'])"),
+      includeStars: z.boolean().default(false).describe("Include named bright stars when catalogs is omitted"),
+      maxMagnitude: z.number().min(-5).max(30).optional(),
+      minDiameterArcmin: z.number().min(0).max(3600).optional(),
+      maxObjects: z.number().int().min(1).max(500).default(80),
+      includeOutsideMarginPx: z.number().min(0).max(5000).default(0),
+      renderAnnotatedPath: z.string().min(1).optional().describe("Optional .jpg output path for a labeled annotation overlay"),
+      annotateInline: z.boolean().default(false).describe("Return annotated JPEG overlay inline in MCP response"),
+      stf: stfModeSchema.default("auto"),
+      maxEdge: z.number().int().min(256).max(4096).default(2000),
+      quality: z.number().int().min(40).max(100).default(92),
+    },
+    async ({
+      viewId, listCatalogs, catalogs, includeStars, maxMagnitude, minDiameterArcmin,
+      maxObjects, includeOutsideMarginPx, renderAnnotatedPath, annotateInline, stf, maxEdge, quality,
+    }, target) => {
+      const wantOverlay = Boolean(renderAnnotatedPath || annotateInline);
+      const keepFile = Boolean(renderAnnotatedPath);
+      const outPath = renderAnnotatedPath ? resolve(renderAnnotatedPath) : (wantOverlay ? join(tmpdir(), `bifrost-siril-ann-${randomUUID()}.jpg`) : undefined);
+      try {
+        const data = await target.request("native.image.catalog_objects", {
+          viewId,
+          listCatalogs,
+          ...(catalogs ? { catalogs } : {}),
+          includeStars,
+          ...(maxMagnitude !== undefined ? { maxMagnitude } : {}),
+          ...(minDiameterArcmin !== undefined ? { minDiameterArcmin } : {}),
+          maxObjects,
+          includeOutsideMarginPx,
+          ...(outPath ? { renderAnnotatedPath: outPath } : {}),
+          stf,
+          maxEdge,
+          quality,
+        }) as Record<string, unknown>;
+        if (wantOverlay && outPath && (annotateInline || !keepFile)) {
+          const info = await stat(outPath);
+          if (info.isFile() && info.size > 0) {
+            const bytes = await readFile(outPath);
+            return {
+              structuredContent: { data },
+              content: [
+                { type: "text" as const, text: JSON.stringify(data) },
+                { type: "image" as const, data: bytes.toString("base64"), mimeType: "image/jpeg" },
+              ],
+            };
+          }
+        }
+        return jsonContent(data);
+      } catch (err) {
+        return jsonErrorContent(err);
+      } finally {
+        if (outPath && !keepFile) {
+          try { await unlink(outPath); } catch {}
+        }
+      }
+    },
+    true,
   );
 
   if (!studioEnabled) return;

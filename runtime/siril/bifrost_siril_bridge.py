@@ -51,8 +51,8 @@ else:
 
 
 BIFROST_PROTOCOL = "bifrost/2"
-BIFROST_VERSION = "0.2.0.1"
-BIFROST_BUILD_ID = "siril-py-0.2.0"
+BIFROST_VERSION = "0.2.0.2"
+BIFROST_BUILD_ID = "siril-py-0.2.2"
 
 SUPPORTED_OPERATIONS = [
     "image.list",
@@ -80,10 +80,16 @@ SUPPORTED_OPERATIONS = [
     "native.image.render",
     "native.image.histogram",
     "native.image.noise",
+    "native.image.noise_spectrum",
+    "native.image.color_spectrum",
+    "native.image.diff_audit",
+    "native.image.channel_regression",
+    "native.image.artifact_scan",
     "native.image.gradient",
     "native.image.neutrality",
     "native.image.psf",
     "native.image.wcs",
+    "native.image.catalog_objects",
     "bridge.shutdown",
 ]
 
@@ -1258,15 +1264,54 @@ class SirilBridgeCore:
     # --- Native 32-bit Render & Diagnostics (100% Bifrost Studio Compatible) ---
 
     def op_native_render(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        view_id = args.get("viewId")
         output_path = str(args.get("outputPath") or "").strip()
         if not output_path:
             raise ValueError("outputPath is required")
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
         stf = str(args.get("stf") or "auto")
         rect = args.get("rect")
-        max_edge = int(args.get("maxEdge", 1600))
         quality = int(args.get("quality", 90))
 
+        view_ids = args.get("viewIds")
+        if isinstance(view_ids, list) and len(view_ids) >= 2:
+            labels = list(args.get("labels") or [])
+            views: List[Tuple[str, str, np.ndarray]] = []
+            stf_overrides: List[Optional[str]] = []
+            for idx, vid in enumerate(view_ids[:4]):
+                svid = str(vid)
+                expanded = os.path.abspath(os.path.expanduser(svid))
+                ext = os.path.splitext(expanded)[1].lower()
+                is_disk_ref = (
+                    not self._is_current_alias(svid)
+                    and svid not in self.snapshots
+                    and os.path.isfile(expanded)
+                    and ext in (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff")
+                )
+                if is_disk_ref:
+                    chw = metrics.load_reference_chw(expanded)
+                    resolved_id = os.path.basename(expanded)
+                    stf_overrides.append("asis")
+                else:
+                    chw, _, resolved_id, _ = self._resolve_view_pixels(svid)
+                    stf_overrides.append(None)
+                lbl = str(labels[idx]) if idx < len(labels) and labels[idx] else resolved_id
+                views.append((resolved_id, lbl, chw))
+            max_tile_edge = int(args.get("maxTileEdge") or args.get("maxEdge") or 900)
+            columns = args.get("columns")
+            plate = metrics.render_compare_plate(
+                views,
+                output_path,
+                stf=stf,
+                rect=rect,
+                max_tile_edge=max_tile_edge,
+                columns=int(columns) if columns is not None else None,
+                quality=quality,
+                stf_overrides=stf_overrides,
+            )
+            return {**plate, "outputPath": output_path}
+
+        view_id = args.get("viewId")
+        max_edge = int(args.get("maxEdge", 1600))
         chw, _, resolved_id, _ = self._resolve_view_pixels(view_id)
         _, src_h, src_w = chw.shape
         rgb8, crop_rect, stf_mode = metrics.apply_stf_to_uint8(chw, stf=stf, rect=rect, max_edge=max_edge)
@@ -1296,6 +1341,80 @@ class SirilBridgeCore:
     def op_native_noise(self, args: Dict[str, Any]) -> Dict[str, Any]:
         chw, _, resolved_id, _ = self._resolve_view_pixels(args.get("viewId"))
         return metrics.compute_noise(chw, resolved_id)
+
+    def op_native_noise_spectrum(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        chw, _, resolved_id, _ = self._resolve_view_pixels(args.get("viewId"))
+        baseline_id = args.get("baselineViewId")
+        baseline_chw = None
+        resolved_base_id = None
+        if baseline_id:
+            baseline_chw, _, resolved_base_id, _ = self._resolve_view_pixels(str(baseline_id))
+        return metrics.compute_noise_spectrum(
+            chw,
+            resolved_id,
+            rect=args.get("rect"),
+            baseline_chw=baseline_chw,
+            baseline_view_id=resolved_base_id,
+        )
+
+    def op_native_color_spectrum(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        chw, _, resolved_id, _ = self._resolve_view_pixels(args.get("viewId"))
+        return metrics.compute_color_spectrum(
+            chw,
+            resolved_id,
+            rect=args.get("rect"),
+            reference_path=args.get("referencePath"),
+            include_background=bool(args.get("includeBackground", False)),
+            target_samples=int(args.get("targetSamples", 120_000)),
+        )
+
+    def op_native_diff_audit(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        baseline_id = args.get("baselineViewId")
+        if not baseline_id:
+            raise ValueError("baselineViewId is required for diff_audit")
+        cand_chw, _, resolved_cand, _ = self._resolve_view_pixels(args.get("viewId"))
+        base_chw, _, resolved_base, _ = self._resolve_view_pixels(str(baseline_id))
+        truth_id = args.get("truthViewId")
+        truth_chw = None
+        resolved_truth = None
+        if truth_id:
+            truth_chw, _, resolved_truth, _ = self._resolve_view_pixels(str(truth_id))
+        return metrics.compute_diff_audit(
+            base_chw,
+            cand_chw,
+            resolved_base,
+            resolved_cand,
+            rect=args.get("rect"),
+            truth_chw=truth_chw,
+            truth_id=resolved_truth,
+        )
+
+    def op_native_channel_regression(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        ref_id = args.get("referenceViewId")
+        if not ref_id:
+            raise ValueError("referenceViewId is required for channel_regression")
+        target_chw, _, resolved_target, _ = self._resolve_view_pixels(args.get("viewId"))
+        ref_chw, _, resolved_ref, _ = self._resolve_view_pixels(str(ref_id))
+        return metrics.compute_channel_regression(
+            target_chw,
+            ref_chw,
+            resolved_target,
+            resolved_ref,
+            mode=str(args.get("mode") or "pcs_continuum"),
+            rect=args.get("rect"),
+            target_samples=int(args.get("targetSamples", 120_000)),
+        )
+
+    def op_native_artifact_scan(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        chw, _, resolved_id, _ = self._resolve_view_pixels(args.get("viewId"))
+        return metrics.compute_artifact_scan(
+            chw,
+            resolved_id,
+            max_trails=int(args.get("maxTrails", 8)),
+            trail_snr_threshold=float(args.get("trailSnrThreshold", 6.0)),
+            max_halo_stars=int(args.get("maxHaloStars", 8)),
+            max_halo_radius_px=int(args.get("maxHaloRadiusPx", 120)),
+        )
 
     def op_native_gradient(self, args: Dict[str, Any]) -> Dict[str, Any]:
         chw, _, resolved_id, _ = self._resolve_view_pixels(args.get("viewId"))
@@ -1388,6 +1507,30 @@ class SirilBridgeCore:
             celestial_points=args.get("celestialPoints"),
         )
 
+    def op_native_catalog_objects(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        if bool(args.get("listCatalogs", False)):
+            return metrics.query_field_objects_csv(None, "", 0, 0, list_catalogs=True)
+        chw, hdict, resolved_id, is_cur = self._resolve_view_pixels(args.get("viewId"))
+        _, h, w = chw.shape
+        return metrics.query_field_objects_csv(
+            chw,
+            resolved_id,
+            w,
+            h,
+            pix2radec_fn=self._make_pix2radec(h, hdict) if is_cur else None,
+            radec2pix_fn=self._make_radec2pix(h, hdict) if is_cur else None,
+            catalogs=args.get("catalogs"),
+            include_stars=bool(args.get("includeStars", False)),
+            max_magnitude=args.get("maxMagnitude"),
+            min_diameter_arcmin=args.get("minDiameterArcmin"),
+            max_objects=int(args.get("maxObjects", 80)),
+            margin_px=float(args.get("includeOutsideMarginPx", 0.0)),
+            render_annotated_path=args.get("renderAnnotatedPath"),
+            stf=str(args.get("stf") or "auto"),
+            max_edge=int(args.get("maxEdge", 2000)),
+            quality=int(args.get("quality", 92)),
+        )
+
     def op_bridge_shutdown(self, _args: Dict[str, Any]) -> Dict[str, Any]:
         self.stopping = True
         self.shutdown_event.set()
@@ -1420,10 +1563,16 @@ class SirilBridgeCore:
             "native.image.render": self.op_native_render,
             "native.image.histogram": self.op_native_histogram,
             "native.image.noise": self.op_native_noise,
+            "native.image.noise_spectrum": self.op_native_noise_spectrum,
+            "native.image.color_spectrum": self.op_native_color_spectrum,
+            "native.image.diff_audit": self.op_native_diff_audit,
+            "native.image.channel_regression": self.op_native_channel_regression,
+            "native.image.artifact_scan": self.op_native_artifact_scan,
             "native.image.gradient": self.op_native_gradient,
             "native.image.neutrality": self.op_native_neutrality,
             "native.image.psf": self.op_native_psf,
             "native.image.wcs": self.op_native_wcs,
+            "native.image.catalog_objects": self.op_native_catalog_objects,
             "bridge.shutdown": self.op_bridge_shutdown,
         }
         fn = table.get(operation)

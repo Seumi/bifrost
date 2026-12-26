@@ -50,6 +50,8 @@ test("bifrost-siril exposes Siril-native tool surface without PixInsight PJSR/PC
       "filter_sequence",
       "list_instances",
       "measure_image",
+      "query_field_objects",
+      "inspect_subframes",
       "render_view",
     ]) {
       assert.ok(names.has(expected), `Missing Siril tool: ${expected}`);

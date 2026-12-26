@@ -306,23 +306,23 @@ export function registerProcessingTools(server: McpServer, bifrost: BifrostPort)
         }
         const shouldPreprocess = preprocess ?? (scriptPath !== undefined);
         const rawSource = scriptPath !== undefined ? await readFile(scriptPath, "utf8") : code!;
-        let body = rawSource;
+        const combinedParts: string[] = [];
+        if (prelude) combinedParts.push(prelude);
+        combinedParts.push(rawSource);
+        if (epilogue) combinedParts.push(epilogue);
+        const combinedRaw = combinedParts.length === 1 ? combinedParts[0]! : combinedParts.join("\n;\n");
+        let finalCode = combinedRaw;
         let includedFiles: string[] | undefined;
         let strippedDirectives: number | undefined;
         if (shouldPreprocess) {
-          const pp = preprocessPjsrSource(rawSource, scriptPath ?? null, {
+          const pp = preprocessPjsrSource(combinedRaw, scriptPath ?? null, {
             ...(defines !== undefined ? { defines } : {}),
             ...(includeDirs !== undefined ? { includeDirs } : {}),
           });
-          body = pp.code;
+          finalCode = pp.code;
           includedFiles = pp.includedFiles;
           strippedDirectives = pp.strippedDirectives;
         }
-        const parts: string[] = [];
-        if (prelude) parts.push(prelude);
-        parts.push(body);
-        if (epilogue) parts.push(epilogue);
-        const finalCode = parts.length === 1 ? parts[0]! : parts.join("\n;\n");
 
         if (isAsync) {
           if (!target.submit) throw new Error("This runtime adapter does not support async submission");
