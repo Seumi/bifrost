@@ -64,23 +64,48 @@ Close PixInsight completely, then copy **both** `Bifrost-pxm.<ext>` and `Bifrost
 3. Browse/Search in the PixInsight modules directory, check `Bifrost-pxm.<ext>`, and click **Install**.
 4. Restart PixInsight (or reopen the Process menu) to see **Process → Utilities → Bifrost** (also under **Process → All Processes → Bifrost**).
 
+### 6. Connect Your MCP Client & Agent Skills (via npm — Zero Clone)
+
+Once Bifrost is running in PixInsight, connect your MCP host (Antigravity, Claude Desktop / Code, Cursor, Codex, etc.) using the published **`bifrost-astro`** npm package — no repository clone required:
+
+```json
+{
+  "mcpServers": {
+    "bifrost": {
+      "command": "npx",
+      "args": ["-y", "bifrost-astro"],
+      "env": {
+        "BIFROST_MCP_OPTIONAL_TOOLS": "all"
+      }
+    }
+  }
+}
+```
+
+Optionally install all 4 bundled Agent Skills (`bifrost`, `bifrost-siril`, `bifrost-saspro`, `astro-postprocessing-craft`) in one command:
+
+```bash
+npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
+```
+
 ### Upgrading
 
 A full Bifrost upgrade has up to **4 layers** depending on what changed in the release:
 
 1. **MCP Server & CLI** (always):
-   - From a Git clone:
+   - **npm / `npx` (recommended)**: use `npx -y bifrost-astro@latest` or run `npm update -g bifrost-astro`.
+   - **Git clone**:
      ```bash
      cd /path/to/bifrost
      git pull
      npm ci && npm run build
      ```
-   - Or if using `npx`, restart your MCP client (or clear the `npx` cache) so the latest npm version is picked up.
    - **Restart / reload your MCP client** (Antigravity, Claude Desktop/Code, Cursor, Codex) so any newly added tools or schemas appear.
 2. **Agent Skills** (recommended on every release):
    ```bash
-   npm run skill:install -- --dir ~/.agents/skills   # or your client's skills directory
-   npm run skill:verify -- --dir ~/.agents/skills
+   npx -y -p bifrost-astro@latest bifrost-install-skills --dir ~/.agents/skills
+   npx -y -p bifrost-astro@latest bifrost-install-skills --dir ~/.agents/skills --check
+   # Or from a local checkout: npm run skill:install -- --dir ~/.agents/skills
    ```
 3. **PixInsight Native Module (`Bifrost-pxm`)** — required when a release adds or updates native C++20 PCL operations (check your running module version and operation count via `npm run bifrost:probe`; note that newer MCP metrics automatically fall back to PJSR on older modules, so upgrading the native binary unlocks native speed without breaking older installs):
    1. **Download** the new `Bifrost-pxm.<dll|dylib|so>` matching your PixInsight version track (`pi-1.9.6`, `pi-1.9.4-1.9.5`, or `pi-1.9.2-1.9.3`) and OS from [GitHub Releases](https://github.com/Seumi/bifrost/releases) (verify with `SHA256SUMS.txt`).

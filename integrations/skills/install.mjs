@@ -1,5 +1,7 @@
+#!/usr/bin/env node
 // Install (or verify) the bundled Bifrost Agent Skills into a client skills directory.
 //
+//   npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
 //   npm run skill:install                        pi:  ~/.pi/agent/skills
 //   npm run skill:install -- --target agents     other Agent Skills clients (~/.agents/skills)
 //   npm run skill:install -- --dir <skillsRoot>  custom root
@@ -122,7 +124,8 @@ export function installSkills({ root, skills = SKILL_NAMES, check = false } = {}
 }
 
 function usage() {
-  console.log(`Usage: npm run skill:install -- [--target pi|agents] [--dir <skillsRoot>] [--skill <name,...>] [--check]
+  console.log(`Usage: bifrost-install-skills [--target pi|agents] [--dir <skillsRoot>] [--skill <name,...>] [--check]
+   or: npm run skill:install -- [--target pi|agents] [--dir <skillsRoot>] [--skill <name,...>] [--check]
 
   (default)          install all bundled skills (${SKILL_NAMES.join(", ")}) into ~/.pi/agent/skills
   --target agents    install into ~/.agents/skills
@@ -152,7 +155,14 @@ function parseArgs(argv) {
   return opts;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  }
+})();
 if (isMain) {
   try {
     const opts = parseArgs(process.argv.slice(2));

@@ -1,6 +1,6 @@
 # <img src="runtime/bifrost/assets/bifrost-icon.svg" width="44" align="absmiddle" alt="Bifrost" /> Bifrost — PixInsight, Siril & Seti Astro Suite Pro MCP Bridge
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) · [![npm version](https://img.shields.io/npm/v/bifrost-astro.svg)](https://www.npmjs.com/package/bifrost-astro)
 
 **Bifrost** (`bifrost-astro`) is a multi-engine astrophotography runtime and AI-native **MCP (Model Context Protocol)** server supporting **PixInsight 1.9.2+**, **Siril 1.4+**, and **Seti Astro Suite Pro 2.0+ (SASpro)** over one unified **Unix Domain Socket / Windows Named Pipe** stream IPC protocol (`bifrost/2`).
 
@@ -47,7 +47,12 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whi
    - **Zero extra setup required!** When SASpro GUI is open, Bifrost attaches automatically via `SetiAstroSuitePro --run-script` on the first tool call; headless CLI commands (`run_saspro_cli`) also work even when the GUI is closed. *(Optional: `npm run saspro:install` adds a Scripts-menu entry.)*
 6. **Register MCP server & Agent Skills**:
    - Add `"bifrost"` to the user's MCP host config (`command: "npx"`, `args: ["-y", "bifrost-astro"]`, `env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`; or for a local checkout: `command: "node"`, `args: ["<abs-path-to-bifrost>/build/unified-index.js"]`).
-   - Install all 4 bundled skills (`bifrost`, `bifrost-siril`, `bifrost-saspro`, `astro-postprocessing-craft`): `npm run skill:install -- --dir ~/.agents/skills` (verify with `npm run skill:verify -- --dir ~/.agents/skills`; pass `--skill <name>` to install a subset).
+   - Install all 4 bundled skills (`bifrost`, `bifrost-siril`, `bifrost-saspro`, `astro-postprocessing-craft`) with one zero-clone command:
+     ```bash
+     npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
+     npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills --check
+     ```
+     *(From a local checkout, `npm run skill:install -- --dir ~/.agents/skills` works identically; pass `--skill <name>` to install a subset.)*
 7. **Hard Agent Guardrails**:
    - **Never** run macOS `codesign` or modify `Bifrost-pxm.<ext>` bytes after `Bifrost-pxm.xsgn` is generated.
    - **Never** force-kill a running PixInsight process without explicit user consent.
@@ -218,14 +223,14 @@ Or point directly at a local checkout (`build/unified-index.js`, `build/index.js
 
 ### 3. Install the Agent Skills (Optional)
 
-Install all four bundled Agent Skills — **PixInsight** (`bifrost` + verified `facts.md`), **Siril 1.4+** (`bifrost-siril`), **Seti Astro Suite Pro 2.0+** (`bifrost-saspro`), and the shared **Deep-Sky Post-Processing Craft Guide** (`astro-postprocessing-craft`) — into your agent's skills directory in one command:
+Install all four bundled Agent Skills — **PixInsight** (`bifrost` + verified `facts.md`), **Siril 1.4+** (`bifrost-siril`), **Seti Astro Suite Pro 2.0+** (`bifrost-saspro`), and the shared **Deep-Sky Post-Processing Craft Guide** (`astro-postprocessing-craft`) — into your agent's skills directory with one zero-clone npm command (or via `npm run skill:install` in a local checkout):
 
 ```bash
-npm run skill:install -- --dir ~/.agents/skills
-npm run skill:verify -- --dir ~/.agents/skills
+npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
+npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills --check
 ```
 
-*(Pass `--skill bifrost-saspro,astro-postprocessing-craft` or any comma-separated subset to install selectively.)*
+*(Pass `--skill bifrost-saspro,astro-postprocessing-craft` or any comma-separated subset to install selectively; from a local repo clone you can also run `npm run skill:install -- --dir ~/.agents/skills`.)*
 
 ---
 
@@ -240,19 +245,21 @@ Upgrade my local Bifrost installation (https://github.com/Seumi/bifrost): pull a
 <details>
 <summary><strong>Agent Upgrade Playbook (deterministic instructions for AI coding agents)</strong></summary>
 
-1. **Pull & rebuild the MCP server**:
-   ```bash
-   cd <path-to-bifrost>
-   git pull --ff-only
-   npm ci && npm run build
-   ```
-   *(If installed via npm: run `npm update -g bifrost-astro` or use `npx -y bifrost-astro@latest` and restart your MCP client.)*
+1. **Update the MCP server**:
+   - **npm / `npx` installs**: use `npx -y bifrost-astro@latest` (or `npm update -g bifrost-astro`) and restart your MCP client.
+   - **Local Git checkout**:
+     ```bash
+     cd <path-to-bifrost>
+     git pull --ff-only
+     npm ci && npm run build
+     ```
 2. **Sync bundled Agent Skills**:
    - Locate where the user installed Bifrost skills (commonly `~/.agents/skills` or `~/.gemini/config/plugins/bifrost-pixinsight/skills`) and run:
      ```bash
-     npm run skill:install -- --dir <skills-dir>
-     npm run skill:verify -- --dir <skills-dir>
+     npx -y -p bifrost-astro@latest bifrost-install-skills --dir <skills-dir>
+     npx -y -p bifrost-astro@latest bifrost-install-skills --dir <skills-dir> --check
      ```
+     *(Or `npm run skill:install -- --dir <skills-dir>` inside a local Git checkout.)*
 3. **Check whether PixInsight's native `Bifrost-pxm` module needs updating**:
    - Run `npm run bifrost:probe` (if PI is running) and compare the live runtime `version` and `operations.length` against `runtime/bifrost/version.lock.json` and `runtime/bifrost/manifest.json` (currently `28` operations / `13` native C++20 PCL ops).
    - **Note**: Newer MCP metrics automatically fall back to PJSR on older modules; upgrading `Bifrost-pxm` unlocks full native C++20 speed (`float32_native`). Also switch release tracks if the user upgraded PixInsight across PCL ABI boundaries (`1.9.2–1.9.3` → `1.9.4–1.9.5` → `1.9.6+`).
@@ -271,8 +278,8 @@ Upgrade my local Bifrost installation (https://github.com/Seumi/bifrost): pull a
 </details>
 
 **Manual 4-step upgrade summary**:
-1. **MCP Server**: `git pull && npm ci && npm run build`, then reload/restart your MCP host.
-2. **Skills**: `npm run skill:install -- --dir ~/.agents/skills && npm run skill:verify -- --dir ~/.agents/skills`.
+1. **MCP Server**: `npm update -g bifrost-astro` / `npx -y bifrost-astro@latest` (or `git pull && npm ci && npm run build` for local checkouts), then reload/restart your MCP host.
+2. **Skills**: `npx -y -p bifrost-astro@latest bifrost-install-skills --dir ~/.agents/skills` (or `npm run skill:install -- --dir ~/.agents/skills` in a local checkout).
 3. **PixInsight module** *(when `npm run bifrost:probe` shows an older native op count, or after upgrading PixInsight across `1.9.3 / 1.9.5 / 1.9.6`)*: download new archive → *(macOS)* `xattr -dr com.apple.quarantine` → sign in running PI via **CodeSign** with your existing `.xssk` → **Stop** & close PI → overwrite both `Bifrost-pxm.<ext>` & `Bifrost-pxm.xsgn` → relaunch PI (no re-registration needed). See [docs/runtime/bifrost/installation.md#upgrading](docs/runtime/bifrost/installation.md#upgrading).
 4. **Siril / SASpro bridges**: restart `Bifrost_Bridge.py` in Siril GUI (or `stop_cli`), or detach/re-attach SASpro (`detach_gui` / restart SASpro).
 

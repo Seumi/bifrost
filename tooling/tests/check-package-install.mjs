@@ -98,11 +98,19 @@ try {
     await unifiedClient.close();
   }
 
-  // Run the shipped npm script, not the checkout's installer. It must carry
-  // all four bundled skills (bifrost, bifrost-siril, bifrost-saspro, astro-postprocessing-craft)
-  // and their references into a client root without an MCP config file.
+  // Run the installed CLI bin (`node_modules/.bin/bifrost-install-skills`) as well as
+  // the shipped npm script to verify symlinked bin resolution + all four bundled skills.
   const skillsRoot = path.join(temp, "skills");
-  runNpm(["run", "skill:install", "--", "--dir", skillsRoot], installedPackage);
+  const skillBin = path.join(installDir, "node_modules", ".bin", process.platform === "win32" ? "bifrost-install-skills.cmd" : "bifrost-install-skills");
+  const binRes = spawnSync(skillBin, ["--dir", skillsRoot], {
+    cwd: temp,
+    encoding: "utf8",
+    timeout: 30_000,
+    shell: process.platform === "win32",
+  });
+  if (binRes.error || binRes.status !== 0) {
+    throw new Error(`bifrost-install-skills bin failed: ${(binRes.stderr || binRes.stdout || binRes.error?.message || "").trim()}`);
+  }
   runNpm(["run", "skill:verify", "--", "--dir", skillsRoot], installedPackage);
   const expectedFiles = [
     path.join("bifrost", "SKILL.md"),

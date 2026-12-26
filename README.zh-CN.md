@@ -1,6 +1,6 @@
 # <img src="runtime/bifrost/assets/bifrost-icon.svg" width="44" align="absmiddle" alt="Bifrost" /> Bifrost — PixInsight、Siril 与 Seti Astro Suite Pro 三引擎 MCP 桥接平台
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 · [![npm version](https://img.shields.io/npm/v/bifrost-astro.svg)](https://www.npmjs.com/package/bifrost-astro)
 
 **Bifrost**（`bifrost-astro`）是一个同时支持 **PixInsight 1.9.2+**、**Siril 1.4+** 与 **Seti Astro Suite Pro 2.0+（SASpro）** 的三引擎天文后期运行时及 AI 原生 **MCP（Model Context Protocol）** 服务器——基于统一的 **Unix Domain Socket / Windows Named Pipe** 流式 IPC 协议（`bifrost/2`）。
 
@@ -47,7 +47,12 @@
    - **完全零配置开箱即用**：只要 SASpro 处于打开状态，首次工具调用即自动通过 `SetiAstroSuitePro --run-script` 挂载实时 GUI 桥接；即使未打开 GUI 也可直接调用 `run_saspro_cli` 执行无头处理。*（可选：`npm run saspro:install` 添加 Scripts 菜单入口。）*
 6. **注册 MCP 服务与 Skills**：
    - 在宿主 MCP 配置中添加 `"bifrost"`（推荐 `command: "npx"`，`args: ["-y", "bifrost-astro"]`，`env: { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }`；或使用本地源码构建路径 `command: "node"`，`args: ["<仓库绝对路径>/build/unified-index.js"]`）。
-   - 一键安装全部 4 个内置 Skills（`bifrost`、`bifrost-siril`、`bifrost-saspro`、`astro-postprocessing-craft`）：`npm run skill:install -- --dir ~/.agents/skills`（可用 `npm run skill:verify -- --dir ~/.agents/skills` 校验，或传 `--skill <名称>` 按需安装子集）。
+   - 一键零克隆安装全部 4 个内置 Skills（`bifrost`、`bifrost-siril`、`bifrost-saspro`、`astro-postprocessing-craft`）：
+     ```bash
+     npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
+     npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills --check
+     ```
+     *（本地源码仓库也可直接跑 `npm run skill:install -- --dir ~/.agents/skills`；传 `--skill <名称>` 可按需安装子集。）*
 7. **Agent 执行红线**：
    - **严禁**在生成 `Bifrost-pxm.xsgn` 后再次运行 macOS `codesign` 或修改二进制字节（会破坏签名摘要）。
    - **严禁**未经用户确认强行终止运行中的 PixInsight 进程。
@@ -218,14 +223,14 @@ MCP 客户端配置示例（**`npx` 零克隆方式**，适用于 Antigravity、
 
 ### 3. 安装 Agent Skills（可选）
 
-一条命令即可将全部四套内置 Skill——**PixInsight**（`bifrost` + 实证 `facts.md`）、**Siril 1.4+**（`bifrost-siril`）、**Seti Astro Suite Pro 2.0+**（`bifrost-saspro`）以及跨引擎共享的**《深空天文后期指南》**（`astro-postprocessing-craft`）——安装到你的 Agent 技能目录：
+一条零克隆 npm 命令即可将全部四套内置 Skill——**PixInsight**（`bifrost` + 实证 `facts.md`）、**Siril 1.4+**（`bifrost-siril`）、**Seti Astro Suite Pro 2.0+**（`bifrost-saspro`）以及跨引擎共享的**《深空天文后期指南》**（`astro-postprocessing-craft`）——安装到你的 Agent 技能目录：
 
 ```bash
-npm run skill:install -- --dir ~/.agents/skills
-npm run skill:verify -- --dir ~/.agents/skills
+npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills
+npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills --check
 ```
 
-*（如只需安装部分 Skill，可加 `--skill bifrost-saspro,astro-postprocessing-craft` 等逗号分隔子集。）*
+*（如只需安装部分 Skill，可加 `--skill bifrost-saspro,astro-postprocessing-craft` 等逗号分隔子集；本地源码仓库也可执行 `npm run skill:install -- --dir ~/.agents/skills`。）*
 
 ---
 
@@ -240,19 +245,21 @@ npm run skill:verify -- --dir ~/.agents/skills
 <details>
 <summary><strong>Agent 自动升级手册（供 AI Agent 直接按步骤执行）</strong></summary>
 
-1. **拉取代码并重新构建 MCP 服务**：
-   ```bash
-   cd <本机 bifrost 仓库路径>
-   git pull --ff-only
-   npm ci && npm run build
-   ```
-   *（若通过 npm 安装：执行 `npm update -g bifrost-astro` 或使用 `npx -y bifrost-astro@latest`，重启 MCP 客户端即可拉取最新版。）*
+1. **升级 MCP 服务本体**：
+   - **npm / `npx` 用户**：使用 `npx -y bifrost-astro@latest`（或执行 `npm update -g bifrost-astro`），并重启 MCP 客户端。
+   - **本地 Git 源码仓库**：
+     ```bash
+     cd <本机 bifrost 仓库路径>
+     git pull --ff-only
+     npm ci && npm run build
+     ```
 2. **同步更新内置 Agent Skills**：
    - 找到用户之前安装的 Skills 目录（通常为 `~/.agents/skills` 或 `~/.gemini/config/plugins/bifrost-pixinsight/skills`）并执行：
      ```bash
-     npm run skill:install -- --dir <skills目录>
-     npm run skill:verify -- --dir <skills目录>
+     npx -y -p bifrost-astro@latest bifrost-install-skills --dir <skills目录>
+     npx -y -p bifrost-astro@latest bifrost-install-skills --dir <skills目录> --check
      ```
+     *（本地源码仓库也可直接执行 `npm run skill:install -- --dir <skills目录>`。）*
 3. **检查 PixInsight 原生模块 `Bifrost-pxm` 是否需要升级**：
    - 执行 `npm run bifrost:probe`（当 PI 运行时），对比运行中的模块 `version` 与 `operations.length` 和仓库 `runtime/bifrost/version.lock.json` / `runtime/bifrost/manifest.json`（当前共 `28` 项操作 / `13` 项原生 C++20 算子）。
    - **兼容说明**：新增加的科学诊断算子在旧版模块上会自动回退 PJSR 正常运行；升级原生模块即可解锁完整的 C++20 `float32_native` 极速路径。另请注意：如果用户自己升级了 PixInsight 跨大版本（如 `1.9.5 → 1.9.6`），必须切换到匹配该版本 PCL ABI 轨道的预编译包。
@@ -271,8 +278,8 @@ npm run skill:verify -- --dir ~/.agents/skills
 </details>
 
 **手动升级 4 步速查**：
-1. **MCP 服务本体**：`git pull && npm ci && npm run build`，随后重启/刷新 MCP 客户端。
-2. **Skills 同步**：`npm run skill:install -- --dir ~/.agents/skills && npm run skill:verify -- --dir ~/.agents/skills`。
+1. **MCP 服务本体**：`npm update -g bifrost-astro` / `npx -y bifrost-astro@latest`（本地源码仓库则 `git pull && npm ci && npm run build`），随后重启/刷新 MCP 客户端。
+2. **Skills 同步**：`npx -y -p bifrost-astro@latest bifrost-install-skills --dir ~/.agents/skills`（本地源码仓库则 `npm run skill:install -- --dir ~/.agents/skills`）。
 3. **PixInsight 原生模块** *（当 `npm run bifrost:probe` 显示旧版算子数，或 PixInsight 跨 `1.9.3 / 1.9.5 / 1.9.6` 升级时）*：下载新包 → *（macOS）*清 `quarantine` → 在运行中的 PI 里用旧 `.xssk` 走 **CodeSign** 签名 → 点 **Stop** 并关闭 PI → 覆盖 `Bifrost-pxm.<ext>` 与 `Bifrost-pxm.xsgn` → 重启 PI（无需重新注册）。详见 [docs/runtime/bifrost/installation.md#upgrading](docs/runtime/bifrost/installation.md#upgrading)。
 4. **Siril / SASpro 桥接**：Siril GUI 重跑 `Bifrost_Bridge.py`（或 `stop_cli`）；SASpro 卸载重挂（`detach_gui` 或重启 SASpro）。
 

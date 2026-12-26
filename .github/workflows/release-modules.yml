@@ -674,6 +674,19 @@ jobs:
           3. In PixInsight, generate your **Local Signing Identity** `.xssk` keys file once via **Script → Development → SigningKeys** (check **Local signing identity**, choose an output `.xssk` path & password, click **Run**).
           4. Open **Script → Development → CodeSign**, click **+ Add Files** to select `Bifrost-pxm.<dll|dylib|so>`, select your `.xssk` **Keys file**, enter its password, and click **Run** to generate `Bifrost-pxm.xsgn`.
           5. Close PixInsight, copy both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into PixInsight's modules directory (`C:\Program Files\PixInsight\bin\`, `/Applications/PixInsight/MacOS/`, or `/opt/PixInsight/bin/`), relaunch PixInsight, register once via **Process → Modules → Install Modules…**, and click **Start** in **Process → All Processes → Bifrost**.
+          6. Connect your MCP client directly from npm (no git clone required):
+             ```json
+             {
+               "mcpServers": {
+                 "bifrost": {
+                   "command": "npx",
+                   "args": ["-y", "bifrost-astro"],
+                   "env": { "BIFROST_MCP_OPTIONAL_TOOLS": "all" }
+                 }
+               }
+             }
+             ```
+             Install all 4 bundled Agent Skills with `npx -y -p bifrost-astro bifrost-install-skills --dir ~/.agents/skills`.
           EOF
 
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
