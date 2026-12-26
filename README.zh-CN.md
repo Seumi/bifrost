@@ -34,9 +34,10 @@
 3. **如已安装 PixInsight**：
    - 先识别本机 PixInsight 版本（`1.9.6+` 对应 `pi-1.9.6`，`1.9.4–1.9.5` 对应 `pi-1.9.4-1.9.5`，`1.9.2–1.9.3` 对应 `pi-1.9.2-1.9.3`），从 `https://github.com/Seumi/bifrost/releases/latest` 下载匹配版本轨道与平台的预编译包（`bifrost-pixinsight-<轨道>-windows-x64.zip`、`macos-universal.zip` / `1.9.2–1.9.3` 用 `macos-x64.zip`，或 `linux-x64.tar.gz`），并按 `SHA256SUMS.txt` 校验。*（如尚无对应 Release 资产，则按 [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) 方式 B 从源码构建。）*
    - **仅 macOS**：在签名之前先移除隔离属性：`xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`。
-   - **暂停并引导用户**在 PixInsight GUI 中完成两步绑定许可证的签名操作（Agent 严禁伪造 `.xsgn` 密钥）：
-     1. 首次一次（如尚无 `.xssk` 密钥文件）：**Script → Development → SigningKeys** → 勾选 **Local signing identity** → 指定输出 `.xssk` 路径与密码 → 点击 **Run**。
-     2. 签名模块：**Script → Development → CodeSign** → 点 **+ Add Files** 添加 `Bifrost-pxm.<dll|dylib|so>` → 选择 `.xssk` **Keys file** 并输入密码 → 点击 **Run**（同目录生成 `Bifrost-pxm.xsgn`）。
+   - **暂停并引导用户**在 PixInsight GUI 中完成绑定许可证的本地签名步骤（Agent 严禁伪造 `.xsgn` 密钥）：
+     1. 首次一次（生成本地密钥）：先确保输出目录已存在（例如 `mkdir -p ~/.bifrost/signing`），打开 **Script → Development → SigningKeys** → **务必勾选 `Local signing identity`**（切勿未勾选并填自定义 `Developer` ID）→ 指定输出 `.xssk` 路径与密码 → 点击 **Run**（确认控制台打印 `Signing keys file generated, local signing identity:`）。
+     2. 首次一次（持久化激活）：打开 **Edit → Local Signing Identity…** → 选中**刚刚新生成的那个 `.xssk`** 并输入密码 → 勾选 **`Make the local signing identity persistent`** → 点击 **OK**。*（如报 `CreateLocalDeveloper(): file is not valid for the local signing identity`，通常是选到了未勾选 `Local signing identity` 生成的旧 `.xssk`、输出目录不存在导致新文件未写入，或密钥与本机 License 不匹配。）*
+     3. 签名模块：**Script → Development → CodeSign** → 点 **+ Add Files** 添加 `Bifrost-pxm.<dll|dylib|so>` → 选择 `.xssk` **Keys file** 并输入密码 → 点击 **Run**（同目录生成 `Bifrost-pxm.xsgn`）。
    - 确认 PixInsight 已关闭（严禁未经用户同意强杀 PixInsight 进程），将 `Bifrost-pxm.<ext>` 与 `Bifrost-pxm.xsgn` **一起**复制到模块目录（Windows：`C:\Program Files\PixInsight\bin\`；macOS：`/Applications/PixInsight/MacOS/`；Linux：`/opt/PixInsight/bin/`）。
    - 提醒用户启动 PixInsight，首次在 **Process → Modules → Install Modules…** 注册模块，再打开 **Process → All Processes → Bifrost** 点击 **Start**。
    - 执行 `npm run bifrost:probe` 验证 `bifrost/2` 握手成功。
@@ -136,7 +137,9 @@ runtime/saspro      (完全独立的 MIT Python PyQt6 桥接)
    ```bash
    xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
    ```
-3. 打开 PixInsight，通过 **Script → Development → SigningKeys** 一次性生成本地签名密钥文件（勾选 **Local signing identity**，设置输出 `.xssk` 路径与密码并点 **Run**；后续升级复用同一个 `.xssk` 即可）。
+3. 打开 PixInsight（首次一次性设置），生成并激活 **Local Signing Identity**：
+   - 前往 **Script → Development → SigningKeys**，**务必勾选 `Local signing identity`**（不要留空未勾选填自定义 `Developer`），在**已存在的目录**下设置输出 `.xssk` 路径与密码并点 **Run**（确认 Console 打印 `Signing keys file generated, local signing identity:`；后续升级复用同一个 `.xssk` 即可）。
+   - 前往 **Edit → Local Signing Identity…**，选中**刚生成的这个 `.xssk` 文件**，输入密码并勾选 **`Make the local signing identity persistent`** 点 **OK**。
 4. 打开 **Script → Development → CodeSign**，点 **+ Add Files** 添加刚解压的 `Bifrost-pxm.<dll|dylib|so>`，选择你的 `.xssk` **Keys file** 并输入密码，点击 **Run**，同目录会生成对应的 `Bifrost-pxm.xsgn`。
 5. 关闭 PixInsight，将 `Bifrost-pxm.<dll|dylib|so>` 与 `Bifrost-pxm.xsgn` **两个文件一起** 复制到 PixInsight 模块目录：
    - **Windows**：`C:\Program Files\PixInsight\bin\`

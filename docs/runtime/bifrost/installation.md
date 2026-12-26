@@ -31,12 +31,22 @@ xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
 
 > The released `Bifrost-pxm.dylib` already carries an ad-hoc Mach-O code signature required by Apple Silicon `dyld`. Do **not** re-run macOS `codesign` after PixInsight generates `Bifrost-pxm.xsgn`, as altering Mach-O bytes invalidates the `.xsgn` digest.
 
-### 2. Generate a Local Signing Identity Keys File (One-Time Setup)
+### 2. Generate and Activate Your Local Signing Identity (One-Time Setup)
 
 1. Open PixInsight.
 2. Go to **Script → Development → SigningKeys**.
-3. Under **Generate Signing Keys**, check **Local signing identity** (bound to your activated PixInsight license).
-4. Under **Output**, choose a **Keys file** path (e.g. `local.xssk`), set a password (8+ ASCII characters with uppercase, lowercase, and a digit or symbol), and click **Run**. Keep this `.xssk` file and password for future upgrades.
+3. Under **Generate Signing Keys**, **check `Local signing identity`** (bound to your activated PixInsight license; the **Developer** input automatically turns gray — do **not** leave it unchecked with a custom developer ID).
+4. Under **Output**, choose a **Keys file** path inside an **already existing directory** (e.g. `~/Desktop/local-identity.xssk`, or run `mkdir -p ~/.bifrost/signing` first if using `~/.bifrost/signing/local-identity.xssk`), set a password (8+ ASCII characters with uppercase, lowercase, and a digit or symbol, no spaces), and click **Run**.
+   - Verify the PixInsight Process Console prints `* Signing keys file generated, local signing identity:` (if it says `generated for developer '...'`, **Local signing identity** was not checked).
+5. **Activate & persist the identity in PixInsight**: go to **Edit → Local Signing Identity…**, select the **exact `.xssk` file just generated**, enter its password, check **`Make the local signing identity persistent`**, and click **OK**.
+   - Keep this `.xssk` file and password for future Bifrost upgrades.
+
+> **Troubleshooting `CreateLocalDeveloper(): file is not valid for the local signing identity`**
+>
+> This error in **Edit → Local Signing Identity…** means the `.xssk` file decrypted with the right password, but is **not** a valid local signing identity for this PixInsight license. Common causes:
+> - The `.xssk` was originally created with **`Local signing identity` unchecked** (using a custom `Developer:` name, which creates a regular CPD key rather than a local signing identity). Delete/overwrite it and regenerate with **`Local signing identity` checked**, confirming the console prints `* Signing keys file generated, local signing identity:`.
+> - A new `.xssk` was generated at a different path (or failed to write because its parent directory did not exist yet), and **Edit → Local Signing Identity…** was still pointing at an older `.xssk` file.
+> - The `.xssk` file was copied from another machine/license or PixInsight is not activated with a matching license (local signing identities are cryptographically bound to the local license file).
 
 ### 3. Sign the Downloaded Module in PixInsight
 
