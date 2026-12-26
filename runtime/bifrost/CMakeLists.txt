@@ -46,6 +46,7 @@ if(NOT EXISTS "${PCLINCDIR}/pcl/MetaModule.h")
   message(FATAL_ERROR "PCLINCDIR must contain the official PCL SDK")
 endif()
 find_library(PCL_LIBRARY NAMES PCL-pxi PATHS "${PCLLIBDIR}" NO_DEFAULT_PATH REQUIRED)
+find_library(CMINPACK_LIBRARY NAMES cminpack-pxi PATHS "${PCLLIBDIR}" NO_DEFAULT_PATH)
 find_package(Threads REQUIRED)
 
 add_library(Bifrost SHARED
@@ -59,6 +60,10 @@ target_include_directories(Bifrost PRIVATE "${BIFROST_GENERATED_DIR}")
 # Preserve project warnings while treating SDK headers as system includes without modifying the host SDK.
 target_include_directories(Bifrost SYSTEM PRIVATE "${PCLINCDIR}")
 target_link_libraries(Bifrost PRIVATE bifrost_core "${PCL_LIBRARY}" Threads::Threads)
+if(CMINPACK_LIBRARY)
+  # PCL 2.8.x-2.10.x (PixInsight 1.9.2-1.9.5) PSFFit links against cminpack-pxi (lmdif1).
+  target_link_libraries(Bifrost PRIVATE "${CMINPACK_LIBRARY}")
+endif()
 set_target_properties(Bifrost PROPERTIES PREFIX "" OUTPUT_NAME "Bifrost-pxm")
 
 # PCL ABI and codegen flags are platform-specific build requirements, not runtime business policy.

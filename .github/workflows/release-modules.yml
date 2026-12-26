@@ -144,18 +144,60 @@ jobs:
           path: ${{ env.PCL_OUT }}
           key: pcl-win64-msvc1444-cxx${{ matrix.pcl_cxx_std }}-cmake-${{ env.PCL_SHA }}
 
+      - name: Build cminpack-pxi.lib (if present in PCL SDK)
+        shell: pwsh
+        run: |
+          $cminDir = Join-Path $env:PCL_DIR "src\3rdparty\cminpack"
+          if (-not (Test-Path $cminDir)) {
+            Write-Host "No 3rdparty/cminpack in this PCL version; skipping."
+            exit 0
+          }
+          $cmakeDir = Join-Path $env:RUNNER_TEMP "cminpack-cmake-src"
+          $buildDir = Join-Path $env:RUNNER_TEMP "cminpack-cmake-build"
+          $libDir = Join-Path $env:PCL_OUT "lib"
+          New-Item -ItemType Directory -Force -Path $cmakeDir, $libDir | Out-Null
+
+          $cminUnix = $cminDir -replace '\\', '/'
+          $pclIncUnix = (Join-Path $env:PCL_DIR "include") -replace '\\', '/'
+          $pcl3rdUnix = (Join-Path $env:PCL_DIR "src\3rdparty") -replace '\\', '/'
+          $libDirUnix = $libDir -replace '\\', '/'
+
+          @"
+          cmake_minimum_required(VERSION 3.20)
+          project(cminpack LANGUAGES C)
+          file(GLOB CMIN_SOURCES CONFIGURE_DEPENDS "$cminUnix/*.c")
+          add_library(cminpack-pxi STATIC `${CMIN_SOURCES})
+          set_property(TARGET cminpack-pxi PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+          set_target_properties(cminpack-pxi PROPERTIES
+            OUTPUT_NAME "cminpack-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "$libDirUnix")
+          target_include_directories(cminpack-pxi PRIVATE "$pclIncUnix" "$pcl3rdUnix" "$cminUnix")
+          target_compile_definitions(cminpack-pxi PRIVATE
+            WIN32 WIN64 _WINDOWS UNICODE
+            __PCL_WINDOWS __PCL_NO_WIN32_MINIMUM_VERSIONS
+            __PCL_AVX2 __PCL_FMA _CRT_SECURE_NO_WARNINGS CMINPACK_NO_DLL _NDEBUG)
+          target_compile_options(cminpack-pxi PRIVATE /O2 /Ob2 /Oi /Ot /Oy /GF /GS- /fp:fast /arch:AVX2 /W2)
+          "@ | Set-Content -Encoding utf8 (Join-Path $cmakeDir "CMakeLists.txt")
+
+          cmake -S $cmakeDir -B $buildDir -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure for cminpack failed" }
+          cmake --build $buildDir --config Release
+          if ($LASTEXITCODE -ne 0) { throw "Ninja build for cminpack-pxi.lib failed" }
+
       - name: Verify, build, and package Bifrost-pxm.dll
         shell: pwsh
         env:
           PI_TRACK: ${{ matrix.pi_track }}
           PI_VERSIONS: ${{ matrix.pi_versions }}
         run: |
+          $ErrorActionPreference = "Stop"
           $env:PCLINCDIR = Join-Path $env:PCL_DIR "include"
           $env:PCLLIBDIR = Join-Path $env:PCL_OUT "lib"
-          npm run bifrost:check
-          npm run bifrost:test
-          npm run bifrost:build
+          npm run bifrost:check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run bifrost:test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run bifrost:build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run bifrost:package -- --out release-stage --pi-track $env:PI_TRACK --pcl-ref $env:PCL_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $archiveBase = "bifrost-pixinsight-$($env:PI_TRACK)-windows-x64"
           $dll = "release-stage\$archiveBase\Bifrost-pxm.dll"
@@ -312,6 +354,58 @@ jobs:
           path: ${{ env.PCL_OUT }}
           key: pcl-macos15-${{ matrix.platform_tag }}-dep${{ matrix.macos_deploy }}-cxx${{ matrix.pcl_cxx_std }}-cmake-${{ env.PCL_SHA }}
 
+      - name: Build libcminpack-pxi.a (if present in PCL SDK)
+        env:
+          MACOS_ARCHES: ${{ matrix.macos_arches }}
+          MACOS_DEPLOY: ${{ matrix.macos_deploy }}
+        run: |
+          set -euo pipefail
+          CMIN_DIR="$PCL_DIR/src/3rdparty/cminpack"
+          if [ ! -d "$CMIN_DIR" ]; then
+            echo "No 3rdparty/cminpack in this PCL version; skipping."
+            exit 0
+          fi
+          CMAKE_DIR="$RUNNER_TEMP/cminpack-cmake-src"
+          mkdir -p "$CMAKE_DIR"
+
+          cat > "$CMAKE_DIR/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(cminpack LANGUAGES C)
+          set(CMAKE_C_STANDARD 99)
+          file(GLOB CMIN_SOURCES CONFIGURE_DEPENDS "${CMIN_SRC_DIR}/*.c")
+          add_library(cminpack-pxi STATIC ${CMIN_SOURCES})
+          set_target_properties(cminpack-pxi PROPERTIES
+            OUTPUT_NAME "cminpack-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "${CMIN_LIB_OUT}")
+          target_include_directories(cminpack-pxi PRIVATE "${PCL_INC_DIR}" "${PCL_3RD_DIR}" "${CMIN_SRC_DIR}")
+          target_compile_definitions(cminpack-pxi PRIVATE _REENTRANT __PCL_MACOSX CMINPACK_NO_DLL _NDEBUG)
+          target_compile_options(cminpack-pxi PRIVATE
+            -fPIC -O3 -ffunction-sections -fdata-sections -ffast-math
+            -fvisibility=hidden -Wno-parentheses -Wno-implicit-function-declaration)
+          if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+            target_compile_options(cminpack-pxi PRIVATE -msse4.2)
+          endif()
+          EOF
+
+          IFS=',' read -r -a ARCH_LIST <<< "$MACOS_ARCHES"
+          for ARCH in "${ARCH_LIST[@]}"; do
+            if [ "$ARCH" = "x86_64" ]; then
+              SLICE="x64"
+            else
+              SLICE="$ARCH"
+            fi
+            mkdir -p "$PCL_OUT/lib/$SLICE"
+            cmake -S "$CMAKE_DIR" -B "$RUNNER_TEMP/cminpack-build-$SLICE" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_DEPLOY" \
+              -DCMIN_SRC_DIR="$CMIN_DIR" \
+              -DPCL_INC_DIR="$PCL_DIR/include" \
+              -DPCL_3RD_DIR="$PCL_DIR/src/3rdparty" \
+              -DCMIN_LIB_OUT="$PCL_OUT/lib/$SLICE"
+            cmake --build "$RUNNER_TEMP/cminpack-build-$SLICE" --config Release
+          done
+
       - name: Verify, build, ad-hoc sign, and package Bifrost-pxm.dylib
         env:
           PI_TRACK: ${{ matrix.pi_track }}
@@ -459,6 +553,44 @@ jobs:
           path: ${{ env.PCL_OUT }}
           key: pcl-linux-x64-cxx${{ matrix.pcl_cxx_std }}-cmake-${{ env.PCL_SHA }}
 
+      - name: Build libcminpack-pxi.a (if present in PCL SDK)
+        run: |
+          set -euo pipefail
+          CMIN_DIR="$PCL_DIR/src/3rdparty/cminpack"
+          if [ ! -d "$CMIN_DIR" ]; then
+            echo "No 3rdparty/cminpack in this PCL version; skipping."
+            exit 0
+          fi
+          CMAKE_DIR="$RUNNER_TEMP/cminpack-cmake-src"
+          mkdir -p "$CMAKE_DIR" "$PCL_OUT/lib"
+
+          cat > "$CMAKE_DIR/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(cminpack LANGUAGES C)
+          set(CMAKE_C_STANDARD 99)
+          file(GLOB CMIN_SOURCES CONFIGURE_DEPENDS "${CMIN_SRC_DIR}/*.c")
+          add_library(cminpack-pxi STATIC ${CMIN_SOURCES})
+          set_target_properties(cminpack-pxi PROPERTIES
+            OUTPUT_NAME "cminpack-pxi"
+            ARCHIVE_OUTPUT_DIRECTORY "${CMIN_LIB_OUT}")
+          target_include_directories(cminpack-pxi PRIVATE "${PCL_INC_DIR}" "${PCL_3RD_DIR}" "${CMIN_SRC_DIR}")
+          target_compile_definitions(cminpack-pxi PRIVATE
+            _REENTRANT __PCL_LINUX __PCL_AVX2 __PCL_FMA CMINPACK_NO_DLL _NDEBUG)
+          target_compile_options(cminpack-pxi PRIVATE
+            -m64 -fPIC -mavx2 -mfma -minline-all-stringops -O3
+            -ffunction-sections -fdata-sections -ffast-math
+            -fvisibility=hidden -fnon-call-exceptions
+            -Wno-parentheses -Wno-error=implicit-function-declaration)
+          EOF
+
+          cmake -S "$CMAKE_DIR" -B "$RUNNER_TEMP/cminpack-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMIN_SRC_DIR="$CMIN_DIR" \
+            -DPCL_INC_DIR="$PCL_DIR/include" \
+            -DPCL_3RD_DIR="$PCL_DIR/src/3rdparty" \
+            -DCMIN_LIB_OUT="$PCL_OUT/lib"
+          cmake --build "$RUNNER_TEMP/cminpack-build" --config Release
+
       - name: Verify, build, and package Bifrost-pxm.so
         env:
           PI_TRACK: ${{ matrix.pi_track }}
@@ -475,6 +607,10 @@ jobs:
           ARCHIVE_BASE="bifrost-pixinsight-${PI_TRACK}-linux-x64"
           SO="release-stage/${ARCHIVE_BASE}/Bifrost-pxm.so"
           nm -D --defined-only "$SO" | grep InstallPixInsightModule
+          if nm -D -u "$SO" | grep -E '\blmdif1\b'; then
+            echo "ERROR: Bifrost-pxm.so has unresolved lmdif1 symbol!"
+            exit 1
+          fi
 
           mkdir -p release-dist
           tar -czf "release-dist/${ARCHIVE_BASE}.tar.gz" \
