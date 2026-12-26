@@ -33,8 +33,8 @@
    - 先识别本机 PixInsight 版本（`1.9.6+` 对应 `pi-1.9.6`，`1.9.4–1.9.5` 对应 `pi-1.9.4-1.9.5`，`1.9.2–1.9.3` 对应 `pi-1.9.2-1.9.3`），从 `https://github.com/Seumi/bifrost/releases/latest` 下载匹配版本轨道与平台的预编译包（`bifrost-pixinsight-<轨道>-windows-x64.zip`、`macos-universal.zip` / `1.9.2–1.9.3` 用 `macos-x64.zip`，或 `linux-x64.tar.gz`），并按 `SHA256SUMS.txt` 校验。*（如尚无对应 Release 资产，则按 [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) 方式 B 从源码构建。）*
    - **仅 macOS**：在签名之前先移除隔离属性：`xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`。
    - **暂停并引导用户**在 PixInsight GUI 中完成两步绑定许可证的签名操作（Agent 严禁伪造 `.xsgn` 密钥）：
-     1. 首次一次：**Edit → Local Signing Identity…**
-     2. 签名模块：**Script → Development → CodeSign** → 选 **Use local signing identity** → 添加 `Bifrost-pxm.<dll|dylib|so>` → 点击 **Execute**（同目录生成 `Bifrost-pxm.xsgn`）。
+     1. 首次一次（如尚无 `.xssk` 密钥文件）：**Script → Development → SigningKeys** → 勾选 **Local signing identity** → 指定输出 `.xssk` 路径与密码 → 点击 **Run**。
+     2. 签名模块：**Script → Development → CodeSign** → 点 **+ Add Files** 添加 `Bifrost-pxm.<dll|dylib|so>` → 选择 `.xssk` **Keys file** 并输入密码 → 点击 **Run**（同目录生成 `Bifrost-pxm.xsgn`）。
    - 确认 PixInsight 已关闭（严禁未经用户同意强杀 PixInsight 进程），将 `Bifrost-pxm.<ext>` 与 `Bifrost-pxm.xsgn` **一起**复制到模块目录（Windows：`C:\Program Files\PixInsight\bin\`；macOS：`/Applications/PixInsight/MacOS/`；Linux：`/opt/PixInsight/bin/`）。
    - 提醒用户启动 PixInsight，首次在 **Process → Modules → Install Modules…** 注册模块，再打开 **Process → All Processes → Bifrost** 点击 **Start**。
    - 执行 `npm run bifrost:probe` 验证 `bifrost/2` 握手成功。
@@ -116,8 +116,8 @@ runtime/siril       (完全独立的 Python sirilpy 桥接)
    ```bash
    xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
    ```
-3. 打开 PixInsight，通过 **Edit → Local Signing Identity…** 创建一次本地签名身份（自动持久化，之后重装或升级无需重复创建）。
-4. 打开 **Script → Development → CodeSign**，勾选 **Use local signing identity**，添加刚解压的 `Bifrost-pxm.<dll|dylib|so>` 并点击 **Execute**，同目录会生成对应的 `Bifrost-pxm.xsgn`。
+3. 打开 PixInsight，通过 **Script → Development → SigningKeys** 一次性生成本地签名密钥文件（勾选 **Local signing identity**，设置输出 `.xssk` 路径与密码并点 **Run**；后续升级复用同一个 `.xssk` 即可）。
+4. 打开 **Script → Development → CodeSign**，点 **+ Add Files** 添加刚解压的 `Bifrost-pxm.<dll|dylib|so>`，选择你的 `.xssk` **Keys file** 并输入密码，点击 **Run**，同目录会生成对应的 `Bifrost-pxm.xsgn`。
 5. 关闭 PixInsight，将 `Bifrost-pxm.<dll|dylib|so>` 与 `Bifrost-pxm.xsgn` **两个文件一起** 复制到 PixInsight 模块目录：
    - **Windows**：`C:\Program Files\PixInsight\bin\`
    - **macOS**：`/Applications/PixInsight/MacOS/`

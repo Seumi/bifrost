@@ -671,8 +671,8 @@ jobs:
              ```bash
              xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
              ```
-          3. In PixInsight, create your **Local Signing Identity** once via **Edit → Local Signing Identity…**.
-          4. Open **Script → Development → CodeSign**, choose **Use local signing identity**, select `Bifrost-pxm.<dll|dylib|so>`, and click **Execute** to generate `Bifrost-pxm.xsgn`.
+          3. In PixInsight, generate your **Local Signing Identity** `.xssk` keys file once via **Script → Development → SigningKeys** (check **Local signing identity**, choose an output `.xssk` path & password, click **Run**).
+          4. Open **Script → Development → CodeSign**, click **+ Add Files** to select `Bifrost-pxm.<dll|dylib|so>`, select your `.xssk` **Keys file**, enter its password, and click **Run** to generate `Bifrost-pxm.xsgn`.
           5. Close PixInsight, copy both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into PixInsight's modules directory (`C:\Program Files\PixInsight\bin\`, `/Applications/PixInsight/MacOS/`, or `/opt/PixInsight/bin/`), relaunch PixInsight, register once via **Process → Modules → Install Modules…**, and click **Start** in **Process → All Processes → Bifrost**.
           EOF
 

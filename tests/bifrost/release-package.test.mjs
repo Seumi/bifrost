@@ -28,8 +28,10 @@ test("renderInstallGuide includes OS-specific install paths and Local Signing Id
     version: "0.2.0.5",
     binarySha256: "abc123",
   });
-  assert.match(win, /Local Signing Identity/);
+  assert.match(win, /SigningKeys/);
+  assert.match(win, /Local signing identity/i);
   assert.match(win, /CodeSign/);
+  assert.match(win, /\.xssk/);
   assert.match(win, /C:\\Program Files\\PixInsight\\bin\\/);
   assert.doesNotMatch(win, /xattr -dr/);
 

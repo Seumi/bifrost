@@ -33,8 +33,8 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whe
    - Detect the installed PixInsight version (`1.9.6+` → track `pi-1.9.6`, `1.9.4–1.9.5` → `pi-1.9.4-1.9.5`, `1.9.2–1.9.3` → `pi-1.9.2-1.9.3`), download the matching track + OS archive from `https://github.com/Seumi/bifrost/releases/latest` (e.g., `bifrost-pixinsight-<track>-windows-x64.zip`, `bifrost-pixinsight-<track>-macos-universal.zip` or `macos-x64.zip` for `1.9.2–1.9.3`, or `bifrost-pixinsight-<track>-linux-x64.tar.gz`), and verify against `SHA256SUMS.txt`. *(If no matching release asset is published yet, fall back to [docs/runtime/bifrost/installation.md](docs/runtime/bifrost/installation.md) Option B to build from source.)*
    - On **macOS only**, strip quarantine **before** signing: `xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib`.
    - **Pause and ask the user** to complete the two license-bound PixInsight GUI steps (do not fabricate `.xsgn` keys):
-     1. Once: **Edit → Local Signing Identity…**
-     2. Sign: **Script → Development → CodeSign** → **Use local signing identity** → add `Bifrost-pxm.<dll|dylib|so>` → **Execute** (writes `Bifrost-pxm.xsgn` next to the binary).
+     1. Once (if no `.xssk` keys file exists yet): **Script → Development → SigningKeys** → check **Local signing identity** → set output `.xssk` path & password → click **Run**.
+     2. Sign: **Script → Development → CodeSign** → click **+ Add Files** to select `Bifrost-pxm.<dll|dylib|so>` → select your `.xssk` **Keys file** & enter password → click **Run** (writes `Bifrost-pxm.xsgn` next to the binary).
    - Confirm PixInsight is closed (never force-kill PixInsight without user approval), then copy **both** `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` into `C:\Program Files\PixInsight\bin\` (Windows), `/Applications/PixInsight/MacOS/` (macOS), or `/opt/PixInsight/bin/` (Linux).
    - Ask the user to launch PixInsight, register once via **Process → Modules → Install Modules…**, and click **Start** in **Process → All Processes → Bifrost**.
    - Verify with `npm run bifrost:probe` (must confirm a live `bifrost/2` handshake).
@@ -116,8 +116,8 @@ Bifrost ships **three ABI-matched release tracks** of prebuilt unsigned native m
    ```bash
    xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
    ```
-3. In PixInsight, create your **Local Signing Identity** once via **Edit → Local Signing Identity…** (persisted across restarts).
-4. Open **Script → Development → CodeSign**, choose **Use local signing identity**, add the downloaded `Bifrost-pxm.<dll|dylib|so>`, and click **Execute** to generate `Bifrost-pxm.xsgn` beside it.
+3. In PixInsight, create your **Local Signing Identity** `.xssk` keys file once via **Script → Development → SigningKeys** (check **Local signing identity**, choose an output `.xssk` path & password, click **Run**).
+4. Open **Script → Development → CodeSign**, click **+ Add Files** to add the downloaded `Bifrost-pxm.<dll|dylib|so>`, select your `.xssk` **Keys file**, enter its password, and click **Run** to generate `Bifrost-pxm.xsgn` beside it.
 5. Close PixInsight and copy **both** `Bifrost-pxm.<dll|dylib|so>` and `Bifrost-pxm.xsgn` into PixInsight's modules directory:
    - **Windows**: `C:\Program Files\PixInsight\bin\`
    - **macOS**: `/Applications/PixInsight/MacOS/`

@@ -31,17 +31,18 @@ xattr -dr com.apple.quarantine ./Bifrost-pxm.dylib
 
 > The released `Bifrost-pxm.dylib` already carries an ad-hoc Mach-O code signature required by Apple Silicon `dyld`. Do **not** re-run macOS `codesign` after PixInsight generates `Bifrost-pxm.xsgn`, as altering Mach-O bytes invalidates the `.xsgn` digest.
 
-### 2. Create a Local Signing Identity (One-Time Setup)
+### 2. Generate a Local Signing Identity Keys File (One-Time Setup)
 
 1. Open PixInsight.
-2. Go to **Edit → Local Signing Identity…**.
-3. Create and persist your local signing identity (bound to your activated PixInsight license). This is a one-time setup remembered across future PixInsight launches.
+2. Go to **Script → Development → SigningKeys**.
+3. Under **Generate Signing Keys**, check **Local signing identity** (bound to your activated PixInsight license).
+4. Under **Output**, choose a **Keys file** path (e.g. `local.xssk`), set a password (8+ ASCII characters with uppercase, lowercase, and a digit or symbol), and click **Run**. Keep this `.xssk` file and password for future upgrades.
 
 ### 3. Sign the Downloaded Module in PixInsight
 
 1. In PixInsight, open **Script → Development → CodeSign**.
-2. Choose **Use local signing identity**.
-3. Add the extracted `Bifrost-pxm.<dll|dylib|so>` file and click **Execute**.
+2. Click **+ Add Files** and select the extracted `Bifrost-pxm.<dll|dylib|so>` file.
+3. Choose your `.xssk` **Keys file**, enter its password, and click **Run**.
 4. Confirm PixInsight writes `Bifrost-pxm.xsgn` in the same folder next to the module binary.
 
 ### 4. Copy into PixInsight Modules Directory
@@ -67,7 +68,7 @@ Close PixInsight completely, then copy **both** `Bifrost-pxm.<ext>` and `Bifrost
 
 When a new GitHub Release ships:
 1. Click **Stop** in the Bifrost panel and close PixInsight.
-2. Download the new `Bifrost-pxm.<ext>`, re-run **Script → Development → CodeSign** with your existing Local Signing Identity (takes ~10 seconds), and replace both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in the modules directory.
+2. Download the new `Bifrost-pxm.<ext>`, re-run **Script → Development → CodeSign** with your existing `.xssk` keys file (click **Run**, takes ~10 seconds), and replace both `Bifrost-pxm.<ext>` and `Bifrost-pxm.xsgn` in the modules directory.
 3. Relaunch PixInsight (no need to re-register).
 
 ---
