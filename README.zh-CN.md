@@ -99,7 +99,7 @@
 | --- | --- |
 | [`runtime/bifrost/`](runtime/bifrost/) | 独立的 C++20 PCL 原生模块（`Bifrost-pxm`）、不依赖 PCL 的 `core` UDS/Named Pipe IPC 服务端（`IpcServer`），以及嵌入式纯 ES5 兼容 PJSR 协议原语（28 项 `bifrost/2` 操作，含 13 项原生 C++20 操作）。 |
 | [`runtime/siril/`](runtime/siril/) | 免编译 Siril 1.4+ Python 桥接（`Bifrost_Bridge.py`、`bifrost_siril_bridge.py`）与共享 32-bit 科学测量及多视图对比板渲染模块（`siril_metrics.py`），以同一套 `bifrost/2` UDS/Named Pipe 协议同时支撑实时 GUI 与无头 `siril-cli`。 |
-| [`runtime/saspro/`](runtime/saspro/) | 原创 MITNC-1.1 协议 Seti Astro Suite Pro 2.0+ PyQt6 桥接（`bifrost_saspro_bridge.py`、`Bifrost_Bridge.py`），实现零点击 `--run-script` 挂载、`bifrost/2` IPC、动态工具反射、弹窗拦截与共享 32-bit 科学指标。 |
+| [`runtime/saspro/`](runtime/saspro/) | 原创 MITNC-1.0 协议 Seti Astro Suite Pro 2.0+ PyQt6 桥接（`bifrost_saspro_bridge.py`、`Bifrost_Bridge.py`），实现零点击 `--run-script` 挂载、`bifrost/2` IPC、动态工具反射、弹窗拦截与共享 32-bit 科学指标。 |
 | [`packages/contracts/`](packages/contracts/) | 版本化 `bifrost/2` 协议类型与运行时校验 Schema（`@bifrost/contracts`）。 |
 | [`packages/engine/`](packages/engine/) | 持久化 NDJSON 流式 IPC 客户端、PixInsight / Siril / SASpro 会话管理器、PJSR `#include` 预处理器、测量/渲染/工作流构建器，以及经实证的 PixInsight 行为事实库（`@bifrost/engine`）。 |
 | [`apps/mcp-server/`](apps/mcp-server/) | MCP 服务器适配层（`@bifrost/mcp-server`），构建产出 `build/unified-index.js`（三引擎统一入口）、`build/index.js`（PixInsight）、`build/siril-index.js`（Siril）与 `build/saspro-index.js`（SASpro）。 |
@@ -113,7 +113,7 @@
 packages/contracts  --->  packages/engine  --->  apps/mcp-server
 runtime/bifrost     (完全独立的 C++20 PCL 模块)
 runtime/siril       (完全独立的 Python sirilpy 桥接)
-runtime/saspro      (完全独立的 MITNC-1.1 Python PyQt6 桥接)
+runtime/saspro      (完全独立的 MITNC-1.0 Python PyQt6 桥接)
 ```
 
 ---
@@ -402,4 +402,4 @@ Bifrost 基于并扩展了上游 MIT 协议的 PixInsight MCP 项目脉络，所
 
 欢迎贡献代码与反馈！提交 Pull Request 前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)。
 
-本项目基于 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**（`LicenseRef-MITNC-1.1`，源码可用协议）发布；上游 MIT 组件版权与许可声明保留于 [NOTICE](NOTICE)。
+本项目基于 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**（`LicenseRef-MITNC-1.0`，源码可用协议）发布；上游 MIT 组件版权与许可声明保留于 [NOTICE](NOTICE)。

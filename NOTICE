@@ -5,7 +5,7 @@ Bifrost as a whole, including all modifications and original components by Seumi
 (such as the Seti Astro Suite Pro 2.0+ PyQt6 bridge, Siril 1.4+ bridge, native
 C++20 scientific diagnostic engines, offline catalog projection, batch subframe
 inspector, unified 3-engine MCP server, and bundled Agent Skills), is licensed
-under the MIT + No Capture License (MITNC-1.1) — see LICENSE.
+under the MIT + NO CLAUDE License (MITNC-1.0) — see LICENSE.
 
 ================================================================================
 Upstream Third-Party Notices

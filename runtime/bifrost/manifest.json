@@ -5,11 +5,11 @@
     "major": 0,
     "minor": 2,
     "release": 0,
-    "build": 18
+    "build": 19
   },
   "language": "eng",
   "releaseDate": "2026-12-10",
   "minimumHostVersion": "1.9.2",
   "author": "Seumi",
-  "license": "LicenseRef-MITNC-1.1"
+  "license": "LicenseRef-MITNC-1.0"
 }

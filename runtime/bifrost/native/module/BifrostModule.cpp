@@ -9,7 +9,7 @@ const char* BifrostModule::Version() const { return BIFROST_PCL_VERSION; }
 pcl::IsoString BifrostModule::Name() const { return "Bifrost"; }
 pcl::String BifrostModule::Description() const { return "Bifrost PixInsight — independent runtime bridge for PixInsight"; }
 pcl::String BifrostModule::Author() const { return pcl::IsoString(generated::kAuthor).UTF8ToUTF16(); }
-pcl::String BifrostModule::Copyright() const { return "Copyright (c) 2026 Seumi & Bifrost contributors. MITNC-1.1 (LicenseRef-MITNC-1.1)."; }
+pcl::String BifrostModule::Copyright() const { return "Copyright (c) 2026 Seumi & Bifrost contributors. MITNC-1.0 (LicenseRef-MITNC-1.0)."; }
 
 pcl::String BifrostModule::OriginalFileName() const {
 #if defined(__PCL_WINDOWS)

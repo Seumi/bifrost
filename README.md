@@ -99,7 +99,7 @@ Install and configure https://github.com/Seumi/bifrost on my machine. Detect whi
 | --- | --- |
 | [`runtime/bifrost/`](runtime/bifrost/) | Self-contained C++20 PCL native module (`Bifrost-pxm`), PCL-free `core` UDS/Named Pipe IPC server (`IpcServer`), and embedded ES5-compatible PJSR protocol primitives (28 `bifrost/2` operations, 13 native C++20). |
 | [`runtime/siril/`](runtime/siril/) | Zero-compile Siril 1.4+ Python bridge (`Bifrost_Bridge.py`, `bifrost_siril_bridge.py`) and shared 32-bit scientific metrics & comparison-plate rendering module (`siril_metrics.py`) implementing `bifrost/2` UDS/Named Pipe IPC for Live GUI & headless `siril-cli`. |
-| [`runtime/saspro/`](runtime/saspro/) | Original MITNC-1.1-licensed Seti Astro Suite Pro 2.0+ PyQt6 bridge (`bifrost_saspro_bridge.py`, `Bifrost_Bridge.py`) implementing zero-click `--run-script` attach, `bifrost/2` IPC, dynamic tool introspection, modal guards, and shared 32-bit metrics. |
+| [`runtime/saspro/`](runtime/saspro/) | Original MITNC-1.0-licensed Seti Astro Suite Pro 2.0+ PyQt6 bridge (`bifrost_saspro_bridge.py`, `Bifrost_Bridge.py`) implementing zero-click `--run-script` attach, `bifrost/2` IPC, dynamic tool introspection, modal guards, and shared 32-bit metrics. |
 | [`packages/contracts/`](packages/contracts/) | Versioned `bifrost/2` protocol types and runtime validation schemas (`@bifrost/contracts`). |
 | [`packages/engine/`](packages/engine/) | Persistent NDJSON stream IPC client, PixInsight / Siril / SASpro session managers, PJSR `#include` preprocessor, measurement/render/workflow builders, and verified PixInsight behavior facts (`@bifrost/engine`). |
 | [`apps/mcp-server/`](apps/mcp-server/) | MCP server adapters (`@bifrost/mcp-server`) bundled to `build/unified-index.js`, `build/index.js` (PixInsight), `build/siril-index.js` (Siril), and `build/saspro-index.js` (SASpro). |
@@ -113,7 +113,7 @@ Dependency direction is strictly enforced by `npm run check:boundaries`:
 packages/contracts  --->  packages/engine  --->  apps/mcp-server
 runtime/bifrost     (fully independent C++20 PCL module)
 runtime/siril       (fully independent Python sirilpy bridge)
-runtime/saspro      (fully independent MITNC-1.1 Python PyQt6 bridge)
+runtime/saspro      (fully independent MITNC-1.0 Python PyQt6 bridge)
 ```
 
 ---
@@ -402,4 +402,4 @@ Bifrost builds upon and extends the upstream MIT-licensed PixInsight MCP lineage
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
 
-Licensed under the **[MIT + No Capture License (MITNC-1.1)](LICENSE)** (`LicenseRef-MITNC-1.1`, source-available license). Upstream MIT attributions are preserved in [NOTICE](NOTICE).
+Licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)** (`LicenseRef-MITNC-1.0`, source-available license). Upstream MIT attributions are preserved in [NOTICE](NOTICE).

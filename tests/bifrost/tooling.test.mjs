@@ -84,7 +84,7 @@ test("source digest is deterministic and ignores generated output and lock", (t)
 });
 
 test("module version and date follow PCL field bounds", () => {
-  const manifest = { id: "Bifrost", name: "Bifrost", author: "Seumi", license: "LicenseRef-MITNC-1.1", minimumHostVersion: "1.9.2", language: "eng", releaseDate: "2026-09-30", version: { major: 0, minor: 1, release: 0, build: 1 } };
+  const manifest = { id: "Bifrost", name: "Bifrost", author: "Seumi", license: "LicenseRef-MITNC-1.0", minimumHostVersion: "1.9.2", language: "eng", releaseDate: "2026-09-30", version: { major: 0, minor: 1, release: 0, build: 1 } };
   assert.equal(versionString(validateManifest(manifest)), "0.1.0.1");
   assert.equal(versionString(validateManifest({ ...manifest, license: "MIT" })), "0.1.0.1");
   assert.throws(() => validateManifest({ ...manifest, version: { ...manifest.version, build: 0 } }), /Module version/);
