@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bifrost Seti Astro Suite Pro (SASpro 2.x) Bridge — Zero-click Live GUI bifrost/2 IPC runtime.
 
-Original MIT-licensed Bifrost bridge that runs inside Seti Astro Suite Pro 2.0+'s
+Original MITNC-1.1-licensed Bifrost bridge that runs inside Seti Astro Suite Pro 2.0+'s
 embedded Python 3.12 + PyQt6 runtime:
 - Zero-click auto-attach: `SetiAstroSuitePro --run-script bifrost_saspro_bridge.py`
   invokes `run(ctx)`, attaches a persistent QTimer + local IPC socket onto `ctx.app`,

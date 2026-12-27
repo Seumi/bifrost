@@ -1,0 +1,46 @@
+Bifrost (`bifrost-astro`)
+Copyright (c) 2026 Seumi
+
+Bifrost as a whole, including all modifications and original components by Seumi
+(such as the Seti Astro Suite Pro 2.0+ PyQt6 bridge, Siril 1.4+ bridge, native
+C++20 scientific diagnostic engines, offline catalog projection, batch subframe
+inspector, unified 3-engine MCP server, and bundled Agent Skills), is licensed
+under the MIT + No Capture License (MITNC-1.1) — see LICENSE.
+
+================================================================================
+Upstream Third-Party Notices
+================================================================================
+
+Portions of the PixInsight MCP lineage in this repository are derived from
+upstream open-source work originally published under the MIT License:
+
+- pardovot/pixinsight-mcp (https://github.com/pardovot/pixinsight-mcp)
+- aescaffre/pixinsight-mcp (https://github.com/aescaffre/pixinsight-mcp)
+
+In accordance with the MIT License, the original copyright notices and MIT
+permission notice for those upstream-derived portions are preserved below:
+
+--------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Alain Escaffre
+Copyright (c) 2026 pardovot
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+--------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ export function validateManifest(value) {
   if (!value || value.id !== "Bifrost" || value.language !== "eng")
     throw new Error("Invalid Bifrost module identity");
   if (typeof value.name !== "string" || !value.name || typeof value.author !== "string" || !value.author
-    || value.license !== "MIT" || typeof value.minimumHostVersion !== "string"
+    || !["MIT", "LicenseRef-MITNC-1.1"].includes(value.license) || typeof value.minimumHostVersion !== "string"
     || !/^\d{1,2}\.\d{1,3}\.\d{1,3}$/.test(value.minimumHostVersion))
     throw new Error("Invalid module metadata");
   const v = value.version;

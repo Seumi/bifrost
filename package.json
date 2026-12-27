@@ -35,7 +35,8 @@
     "runtime/bifrost/assets/bifrost-icon.svg",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "author": "Seumi",
   "contributors": [
@@ -84,7 +85,7 @@
     "astrophotography",
     "model-context-protocol"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
     "zod": "^3.25.0"

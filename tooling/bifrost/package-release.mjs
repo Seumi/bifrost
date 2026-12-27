@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { resolveConfig } from "./config.mjs";
+import { repoRoot, resolveConfig } from "./config.mjs";
 import { checkVersion } from "./version.mjs";
 import { run as defaultRun } from "./toolchain.mjs";
 
@@ -168,6 +168,10 @@ export function packageBuiltModule({
 
   const stagedModule = path.join(stageDir, config.moduleFile);
   fs.copyFileSync(config.modulePath, stagedModule);
+  for (const docFile of ["LICENSE", "NOTICE"]) {
+    const srcDoc = path.join(repoRoot, docFile);
+    if (fs.existsSync(srcDoc)) fs.copyFileSync(srcDoc, path.join(stageDir, docFile));
+  }
   fs.writeFileSync(path.join(stageDir, "build-info.json"), `${JSON.stringify(updatedInfo, null, 2)}\n`);
   fs.writeFileSync(path.join(stageDir, "SHA256SUMS.txt"), `${binarySha256}  ${config.moduleFile}\n`);
   fs.writeFileSync(
